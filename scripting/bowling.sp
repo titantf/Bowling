@@ -80,10 +80,10 @@ int
 	g_iFrame_Lane1,
 	g_iFrame_Lane2,
 	
-	g_iScore[MAXPLAYERS+1] = 0,
+	g_iScore[MAXPLAYERS+1],
 	
-	g_iParty[MAXPLAYERS+1] = 0,
-	g_iReady[MAXPLAYERS+1] = 0,
+	g_iParty[MAXPLAYERS+1],
+	g_iReady[MAXPLAYERS+1],
 	
 	g_iStrikes[MAXPLAYERS+1],
 
@@ -133,7 +133,7 @@ bool
 	g_bPlayerSelected_Lane1 = false,
 	g_bPlayerSelected_Lane2 = false,
 	
-	g_bRolled[MAXPLAYERS+1] = false;
+	g_bRolled[MAXPLAYERS+1];
 	
 	
 public void OnPluginStart()
