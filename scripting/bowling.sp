@@ -2036,12 +2036,19 @@ stock void Bowl_VerifyPins()
 }
 
 stock void Bowl_ConnectPins()
-{	
-	ServerCommand("sv_cheats 1; bot_kick all; bot -team red -class medic -name Pin#1; bot -team red -class medic -name Pin#2; bot -team red -class medic -name Pin#3; bot -team red -class medic -name Pin#4; bot -team red -class medic -name Pin#5; bot -team red -class medic -name Pin#6;");
+{
+	// kick old bots by hand: bot_kick needs sv_cheats, and flipping sv_cheats takes the anti-cheat (StAC) down
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && IsFakeClient(i) && !IsClientSourceTV(i) && !IsClientReplay(i))
+			KickClientEx(i);
+	}
+
+	ServerCommand("bot -team red -class medic -name Pin#1; bot -team red -class medic -name Pin#2; bot -team red -class medic -name Pin#3; bot -team red -class medic -name Pin#4; bot -team red -class medic -name Pin#5; bot -team red -class medic -name Pin#6;");
 	ServerCommand("bot -team red -class medic -name Pin#7; bot -team red -class medic -name Pin#8; bot -team red -class medic -name Pin#9; bot -team red -class medic -name Pin#10");
 	
 	ServerCommand("bot -team red -class medic -name Pin#11; bot -team red -class medic -name Pin#12; bot -team red -class medic -name Pin#13; bot -team red -class medic -name Pin#14; bot -team red -class medic -name Pin#15; bot -team red -class medic -name Pin#16;");
-	ServerCommand("bot -team red -class medic -name Pin#17; bot -team red -class medic -name Pin#18; bot -team red -class medic -name Pin#19; bot -team red -class medic -name Pin#20; sv_cheats 0");
+	ServerCommand("bot -team red -class medic -name Pin#17; bot -team red -class medic -name Pin#18; bot -team red -class medic -name Pin#19; bot -team red -class medic -name Pin#20");
 }
 
 stock void TeleportPins(int iLane)
