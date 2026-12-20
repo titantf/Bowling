@@ -1,0 +1,29 @@
+# Build every push and pull request; each push to master publishes a release and moves the
+# stable channel that game servers may follow (titantf/titan#60). The steps live in
+# titantf/.github .github/workflows/sourcemod-plugin.yml. Rollback: set the repository variable
+# PLUGINS_STABLE_HOLD=true, then run this workflow by hand with `promote: <older tag>`.
+# Only configs/ is shipped: cfg/mapcycle.txt here would replace a server's map cycle.
+name: Build
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      promote:
+        description: Release tag to make the stable channel (empty = build and release)
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  plugin:
+    uses: titantf/.github/.github/workflows/sourcemod-plugin.yml@97a65f4506e4530a81f53ea6bc5b98afc51ccc1a # main
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      version: "1.3"
+      promote: ${{ inputs.promote }}
+      copy: configs:addons/sourcemod/configs

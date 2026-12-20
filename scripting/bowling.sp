@@ -17,7 +17,7 @@
 bool bSteamTools;
 #endif
 
-#define PLUGIN_VERSION "1.2"
+#define PLUGIN_VERSION "1.3"
 #define HIDEHUD_HEALTH (1 << 3)
 
 #define SOUND_ROLL 	"bowling/roll.wav"
@@ -85,8 +85,14 @@ int
 	g_iParty[MAXPLAYERS+1] = 0,
 	g_iReady[MAXPLAYERS+1] = 0,
 	
-	g_iStrikes[MAXPLAYERS+1];
-	
+	g_iStrikes[MAXPLAYERS+1],
+
+	// balls given at the start of the player's current turn (2, or 3 on the 10th frame)
+	g_iBallsGiven[MAXPLAYERS+1],
+
+	// userid of the player picked to bowl next on each lane, until he is on the lane
+	g_iSelectedUserId[3];
+
 float
 	g_sLane1_PlayingPos[3],
 	g_sLane2_PlayingPos[3],
@@ -173,7 +179,7 @@ public void OnPluginStart()
 	AddNormalSoundHook(NormalSoundHook);
 	
 	g_hHud_Party1 = CreateHudSynchronizer();
-	g_hHud_Party2 = CreateHudSynchronizer()
+	g_hHud_Party2 = CreateHudSynchronizer();
 	g_hHud_Score = CreateHudSynchronizer();
 	g_hHud_Bowls = CreateHudSynchronizer();
 	g_hHud_Frame = CreateHudSynchronizer();
@@ -191,6 +197,7 @@ public void OnPluginStart()
 	Handle hMapsConfig = CreateKeyValues("Bowling");
 	if (!FileToKeyValues(hMapsConfig, sMapConfigPath))
 	{
+		CloseHandle(hMapsConfig);
 		SetFailState("Incorrect config structure %s!", sMapConfigPath);
 		return;
 	}
@@ -320,7 +327,8 @@ public void OnPluginStart()
 	
 	else
 		LogError("No configs were found for this map.");
-		
+
+	CloseHandle(hMapsConfig);
 	Bowl_ConnectPins();
 	PrecacheServer();
 }
@@ -338,19 +346,19 @@ public void OnPluginEnd()
 		Bowl_ResetPlayer(i);
 }
 
-public void ConvarChanged_MaxPlayers(Handle hConvar, const char[] sOldVal, const char[] sNewVal) {
+public void ConvarChanged_MaxPlayers(ConVar hConvar, const char[] sOldVal, const char[] sNewVal) {
 	g_iMaxPlayers = StringToInt(sNewVal);
 }
 
-public void ConvarChanged_WFP_Time(Handle hConvar, const char[] sOldVal, const char[] sNewVal) {
+public void ConvarChanged_WFP_Time(ConVar hConvar, const char[] sOldVal, const char[] sNewVal) {
 	g_iWaitingForPlayers = StringToInt(sNewVal);
 }
 
-public void ConvarChanged_Roll_Time(Handle hConvar, const char[] sOldVal, const char[] sNewVal) {
+public void ConvarChanged_Roll_Time(ConVar hConvar, const char[] sOldVal, const char[] sNewVal) {
 	g_iRollTime = StringToInt(sNewVal);
 }
 
-public void ConvarChanged_Inactive_Strikes(Handle hConvar, const char[] sOldVal, const char[] sNewVal) {
+public void ConvarChanged_Inactive_Strikes(ConVar hConvar, const char[] sOldVal, const char[] sNewVal) {
 	g_iInactiveStrikes = StringToInt(sNewVal);
 }
 
@@ -398,6 +406,26 @@ public void OnMapStart()
 	CreateTimer(0.9, Timer_PulsePins, _, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
 }
 
+public void OnMapEnd()
+{
+	// timers made with TIMER_FLAG_NO_MAPCHANGE die with the map: forget their handles and every lane
+	for (int iLane = 1; iLane <= 2; iLane++)
+	{
+		g_hTeleportTimer[iLane] = INVALID_HANDLE;
+		Bowl_RestoreDefaults(iLane);
+	}
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_iParty[i] = 0;
+		g_iReady[i] = 0;
+		g_iScore[i] = 0;
+		g_iStrikes[i] = 0;
+		g_iBallsGiven[i] = 0;
+		g_bRolled[i] = false;
+	}
+}
+
 public void OnClientPutInServer(int iClient)
 {
 	if (g_iParty[iClient] != 0)
@@ -415,10 +443,12 @@ public void OnClientDisconnect(int iClient) {
 	Bowl_ResetPlayer(iClient);
 }
 
-public Action Event_PlayerSpawn(Handle hEvent, const char[] sEventName, bool bDontBroadcast)
+public Action Event_PlayerSpawn(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
 	int iClient = GetClientOfUserId(GetEventInt(hEvent, "userid"));
-	
+	if (!IsValidClient(iClient))
+		return Plugin_Continue;
+
 	if (!IsFakeClient(iClient) && GetClientTeam(iClient) == view_as<int>(TFTeam_Red))
 		ChangeClientTeam(iClient, view_as<int>(TFTeam_Blue));
 	else if (IsFakeClient(iClient) && GetClientTeam(iClient) == view_as<int>(TFTeam_Blue))
@@ -430,29 +460,36 @@ public Action Event_PlayerSpawn(Handle hEvent, const char[] sEventName, bool bDo
 		SetEntityRenderMode(iClient, RENDER_TRANSCOLOR);
 		StripWeapons(iClient);
 	}
+
+	return Plugin_Continue;
 }
 
-public Action Event_PlayerTeam(Handle hEvent, const char[] sEventName, bool bDontBroadcast)
+public Action Event_PlayerTeam(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
 	int iClient = GetClientOfUserId(GetEventInt(hEvent,"userid"));
-	if (!IsFakeClient(iClient))
+	if (IsValidClient(iClient) && !IsFakeClient(iClient))
 		Bowl_ResetPlayer(iClient);
+
+	return Plugin_Continue;
 }
 
-public Action Event_PlayerDeathPre(Handle hEvent, const char[] sEventName, bool bDontBroadcast)
+public Action Event_PlayerDeathPre(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
 	SetEventBroadcast(hEvent, true);
 	return Plugin_Continue;
 }
 
-public Action Event_PlayerDeathPost(Handle hEvent, const char[] sEventName, bool bDontBroadcast)
+public Action Event_PlayerDeathPost(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
 	int iClient = GetClientOfUserId(GetEventInt(hEvent, "userid"));
 	int iAttacker = GetClientOfUserId(GetEventInt(hEvent, "attacker"));
 	
+	if (!IsValidClient(iClient))
+		return Plugin_Continue;
+		
 	if (IsFakeClient(iClient))
 	{
-		if (g_iParty[iAttacker] != 0)
+		if (IsValidClient(iAttacker) && g_iParty[iAttacker] != 0)
 		{
 			g_iScore[iAttacker]++;
 			
@@ -465,79 +502,59 @@ public Action Event_PlayerDeathPost(Handle hEvent, const char[] sEventName, bool
 			}
 			
 			ChangeClientTeam(iClient, 1);
-			switch (g_iParty[iAttacker])
+			
+			int iLane = g_iParty[iAttacker];
+			if ((iLane == 1 || iLane == 2) && Bowl_CheckPins(iLane))
 			{
-				case 1:
+				// balls used this turn: 1 is a strike, 2 a spare (also right on the 10th frame, which has 3)
+				int iUsed = g_iBallsGiven[iAttacker] - Bowl_GetBalls(iAttacker);
+				if (iUsed == 1)
 				{
-					if (Bowl_CheckPins(1))
-					{
-						if (GetEntProp(GetEntPropEnt(iAttacker, Prop_Send, "m_hActiveWeapon"), Prop_Send, "m_iClip1") == 1)
-						{
-							PrintToChatAll("\x075885A2%N \x07FFFFFFscored a \x07CF6A32STRIKE\x07FFFFFF!", iAttacker);
-							ShowSyncHudText_Notification(iAttacker, "S T R I K E", "strike");
-							
-							EmitSoundToClient(iAttacker, SOUND_CHEERSPECIAL);
-							EmitSoundToAll(SOUND_CHEERSPECIAL, iAttacker);
-						}
-						
-						else if (GetEntProp(GetEntPropEnt(iAttacker, Prop_Send, "m_hActiveWeapon"), Prop_Send, "m_iClip1") == 0)
-						{
-							PrintToChatAll("\x075885A2%N \x07FFFFFFscored a \x07FFD700SPARE\x07FFFFFF!", iAttacker);
-							ShowSyncHudText_Notification(iAttacker, "S P A R E", "spare");
-							
-							EmitSoundToClient(iAttacker, SOUND_CHEERSPECIAL);
-							EmitSoundToAll(SOUND_CHEERSPECIAL, iAttacker);
-						}
-						
-						Bowl_RemovePlayer(iAttacker);
-					}
+					PrintToChatAll("\x075885A2%N \x07FFFFFFscored a \x07CF6A32STRIKE\x07FFFFFF!", iAttacker);
+					ShowSyncHudText_Notification(iAttacker, "S T R I K E", "strike");
+					
+					EmitSoundToClient(iAttacker, SOUND_CHEERSPECIAL);
+					EmitSoundToAll(SOUND_CHEERSPECIAL, iAttacker);
 				}
 				
-				case 2:
+				else if (iUsed == 2)
 				{
-					if (Bowl_CheckPins(2))
-					{
-						if (GetEntProp(GetEntPropEnt(iAttacker, Prop_Send, "m_hActiveWeapon"), Prop_Send, "m_iClip1") == 1)
-						{
-							PrintToChatAll("\x075885A2%N \x07FFFFFFscored a \x07CF6A32STRIKE\x07FFFFFF!", iAttacker);
-							ShowSyncHudText_Notification(iAttacker, "S T R I K E", "strike");
-							
-							EmitSoundToClient(iAttacker, SOUND_CHEERSPECIAL);
-							EmitSoundToAll(SOUND_CHEERSPECIAL, iAttacker);
-						}
-						
-						else if (GetEntProp(GetEntPropEnt(iAttacker, Prop_Send, "m_hActiveWeapon"), Prop_Send, "m_iClip1") == 0)
-						{
-							PrintToChatAll("\x075885A2%N \x07FFFFFFscored a \x07FFD700SPARE\x07FFFFFF!", iAttacker);
-							ShowSyncHudText_Notification(iAttacker, "S P A R E", "spare");
-							
-							EmitSoundToClient(iAttacker, SOUND_CHEERSPECIAL);
-							EmitSoundToAll(SOUND_CHEERSPECIAL, iAttacker);
-						}
-						
-						Bowl_RemovePlayer(iAttacker);
-					}
+					PrintToChatAll("\x075885A2%N \x07FFFFFFscored a \x07FFD700SPARE\x07FFFFFF!", iAttacker);
+					ShowSyncHudText_Notification(iAttacker, "S P A R E", "spare");
+					
+					EmitSoundToClient(iAttacker, SOUND_CHEERSPECIAL);
+					EmitSoundToAll(SOUND_CHEERSPECIAL, iAttacker);
 				}
+				
+				if (iAttacker == g_iCurrentPlayer_Party1 || iAttacker == g_iCurrentPlayer_Party2)
+					Bowl_RemovePlayer(iAttacker);
 			}
 		}
 	}
 
 	else
 	{
-		CreateTimer(0.1, Timer_Respawn, iClient, TIMER_FLAG_NO_MAPCHANGE);
+		CreateTimer(0.1, Timer_Respawn, GetClientUserId(iClient), TIMER_FLAG_NO_MAPCHANGE);
 		
 		if (iClient == g_iCurrentPlayer_Party1 || iClient == g_iCurrentPlayer_Party2)
 			Bowl_RemovePlayer(iClient);
 	}
+	
+	return Plugin_Continue;
 }
 
-public Action NormalSoundHook(int iClients[64], int &iNumClients, char sSound[PLATFORM_MAX_PATH], int &iEntity, int &iChannel, float &flVolume, int &iLevel, int &iPitch, int &iFlags)
+public Action NormalSoundHook(int iClients[MAXPLAYERS], int &iNumClients, char sSound[PLATFORM_MAX_PATH], int &iEntity, int &iChannel, float &flVolume, int &iLevel, int &iPitch, int &iFlags, char sSoundEntry[PLATFORM_MAX_PATH], int &iSeed)
 {
 	if (StrContains(sSound, "loose_cannon_shoot", false) != -1)
 	{
-		if (g_iParty[iEntity] == 1 || g_iParty[iEntity] == 2)
+		// the sound can come from the player or from his weapon
+		int iOwner = iEntity;
+		if (iOwner > MaxClients && IsValidEntity(iOwner) && HasEntProp(iOwner, Prop_Send, "m_hOwnerEntity"))
+			iOwner = GetEntPropEnt(iOwner, Prop_Send, "m_hOwnerEntity");
+			
+		if (iOwner >= 1 && iOwner <= MaxClients && (g_iParty[iOwner] == 1 || g_iParty[iOwner] == 2))
 		{
-			sSound = SOUND_ROLL;
+			strcopy(sSound, sizeof(sSound), SOUND_ROLL);
 			return Plugin_Changed;
 		}
 	}
@@ -548,8 +565,13 @@ public Action NormalSoundHook(int iClients[64], int &iNumClients, char sSound[PL
 	return Plugin_Continue;
 }
 
-public Action Timer_Respawn(Handle hTimer, int iClient) {
-	TF2_RespawnPlayer(iClient);
+public Action Timer_Respawn(Handle hTimer, int iUserId)
+{
+	int iClient = GetClientOfUserId(iUserId);
+	if (IsValidClient(iClient) && GetClientTeam(iClient) > view_as<int>(TFTeam_Spectator))
+		TF2_RespawnPlayer(iClient);
+		
+	return Plugin_Stop;
 }
 
 public Action Command_GetPos(int iClient, int iArgs)
@@ -602,7 +624,7 @@ public Action Command_Teleport(int iClient, int iArgs)
 		flPlayerOrigin[3];
 		
 	iPlayer = -1;
-	iMaxPlayers = GetMaxClients();
+	iMaxPlayers = MaxClients;
 	GetCmdArg(1, sPlayerName, sizeof(sPlayerName));
 	
 	for (int i = 1; i <= iMaxPlayers; i++)
@@ -655,11 +677,13 @@ public Action Timer_RightPanel(Handle hTimer)
 				else if (i == g_iCurrentPlayer_Party1 || i == g_iCurrentPlayer_Party2)
 				{			
 					SetHudTextParams(-1.0, 0.58, 1.0, 255, 255, 255, 255);
-					ShowSyncHudText(i, g_hHud_Bowls, "Bowls Left: %i", GetEntProp(GetEntPropEnt(i, Prop_Send, "m_hActiveWeapon"), Prop_Send, "m_iClip1"));
+					ShowSyncHudText(i, g_hHud_Bowls, "Bowls Left: %i", Bowl_GetBalls(i));
 				}
 			}
 		}
 	}
+	
+	return Plugin_Continue;
 }
 
 public Action Timer_PulsePins(Handle hTimer)
@@ -668,10 +692,15 @@ public Action Timer_PulsePins(Handle hTimer)
 		g_iAlpha_Add = false;
 	else
 		g_iAlpha_Add = true;
+		
+	return Plugin_Continue;
 }
 
 public Action Command_Help(int iClient, int iArgs)
 {
+	if (!IsValidClient(iClient))
+		return Plugin_Handled;
+
 	Handle hMenu = CreateMenu(Handle_Help, MenuAction_Select | MenuAction_Cancel | MenuAction_End);
 	SetMenuTitle(hMenu, "Bowling Guide\n \n");
 	
@@ -686,7 +715,7 @@ public Action Command_Help(int iClient, int iArgs)
 	return Plugin_Handled;
 }
 
-public int Handle_Help(Handle menu, MenuAction maAction, int iClient, int iButton)
+public int Handle_Help(Menu menu, MenuAction maAction, int iClient, int iButton)
 {
 	switch (maAction)
 	{
@@ -695,10 +724,15 @@ public int Handle_Help(Handle menu, MenuAction maAction, int iClient, int iButto
 		case MenuAction_End:
 			CloseHandle(menu);
 	}
+	
+	return 0;
 }
 
 public Action Command_SelectLane(int iClient, int iArgs)
 {
+	if (!IsValidClient(iClient))
+		return Plugin_Handled;
+
 	if (iArgs)
 	{
 		char sLane[64];
@@ -721,12 +755,12 @@ public Action Command_SelectLane(int iClient, int iArgs)
 		Format(sFormatLane1, sizeof(sFormatLane1), "Lane 1 (%i/%i)%s", g_iPlayers_Party1, g_iMaxPlayers, (g_bMatch_Party1 == true ? " [Locked]" : " [Open]"));
 		Format(sFormatLane2, sizeof(sFormatLane2), "Lane 2 (%i/%i)%s", g_iPlayers_Party2, g_iMaxPlayers, (g_bMatch_Party2 == true ? " [Locked]" : " [Open]"));
 		
-		if (g_iPlayers_Party1 < 6)
+		if (g_iPlayers_Party1 < g_iMaxPlayers)
 			DrawPanelItem(hPanel, sFormatLane1);
 		else
 			DrawPanelItem(hPanel, sFormatLane1, ITEMDRAW_DISABLED);
 			
-		if (g_iPlayers_Party2 < 6)
+		if (g_iPlayers_Party2 < g_iMaxPlayers)
 			DrawPanelItem(hPanel, sFormatLane2);
 		else
 			DrawPanelItem(hPanel, sFormatLane2, ITEMDRAW_DISABLED);
@@ -738,33 +772,19 @@ public Action Command_SelectLane(int iClient, int iArgs)
 			
 		DrawPanelItem(hPanel, "Close", ITEMDRAW_CONTROL);
 		SendPanelToClient(hPanel, iClient, Handle_LaneSelect, MENU_TIME_FOREVER);
+		CloseHandle(hPanel);
 	}
 	
 	return Plugin_Handled;
 }
 
-public int Handle_LaneSelect(Handle menu, MenuAction maAction, int iClient, int iButton)
+public int Handle_LaneSelect(Menu menu, MenuAction maAction, int iClient, int iButton)
 {
-	switch (maAction)
-	{
-		case MenuAction_Select:
-		{
-			switch (iButton)
-			{
-				case 1:
-					Bowl_SelectLane(iClient, 1);
-				case 2:
-					Bowl_SelectLane(iClient, 2);
-				case 10:
-					CloseHandle(menu);
-			}
-		}
-		
-		case MenuAction_End:
-		{
-			CloseHandle(menu);
-		}
-	}
+	// a panel only sends Select and Cancel, without a menu handle; Command_SelectLane closes it
+	if (maAction == MenuAction_Select && (iButton == 1 || iButton == 2))
+		Bowl_SelectLane(iClient, iButton);
+
+	return 0;
 }
 
 public Action Timer_WaitingForPlayers_Party1(Handle hTimer)
@@ -840,7 +860,7 @@ public Action Timer_WaitingForPlayers_Party2(Handle hTimer)
 			g_iRemaining_Party2 = 10;
 			CreateTimer(1.0, Timer_Countdown_Party2, _, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
 			
-			if (g_iRemaining_Party2 == 0 || g_iPlayers_Party1 == g_iMaxPlayers)
+			if (g_iRemaining_Party2 == 0 || g_iPlayers_Party2 == g_iMaxPlayers)
 				PrintToChat_LaneAnnounce(2, "\x07FFFFFFThe match will begin in 10 seconds..");
 			else if (g_iReady_Party2 == g_iPlayers_Party2)
 				PrintToChat_LaneAnnounce(2, "\x07CCCCCCEveryone in the lane is ready. The match will begin in 10 seconds..");
@@ -950,7 +970,9 @@ public Action Timer_Countdown_Party2(Handle hTimer)
 		
 		g_iFrame_Lane2 = 1;
 		TeleportPins(2);
-		
+
+		g_bPlayerSelected_Lane2 = false;
+
 		return Plugin_Stop;
     }
 	
@@ -1003,52 +1025,35 @@ public Action Timer_Hud_Party2(Handle hTimer)
 	return Plugin_Continue;
 }
 
-public Action Timer_PlayCountdown(Handle hTimer, int iClient)
+public Action Timer_PlayCountdown(Handle hTimer, int iUserId)
 {
-	switch (g_iParty[iClient])
+	int iClient = GetClientOfUserId(iUserId);
+	int iLane = Bowl_GetCurrentLane(iClient);
+
+	// this turn already ended, or the player is gone
+	if (iLane == 0)
+		return Plugin_Stop;
+
+	int iRemaining = (iLane == 1) ? g_iRemaining_Party1 : g_iRemaining_Party2;
+	if (iRemaining <= 0 || Bowl_GetBalls(iClient) == 0 || Bowl_CheckPins(iLane))
 	{
-		case 1:
-		{
-			char sWeapon[50];
-			GetClientWeapon(iClient, sWeapon, sizeof(sWeapon));
-			
-			if (iClient != g_iCurrentPlayer_Party1)
-				return Plugin_Stop;
-				
-			else if (g_iRemaining_Party1 == 0 || (GetEntProp(GetEntPropEnt(iClient, Prop_Send, "m_hActiveWeapon"), Prop_Send, "m_iClip1") == 0) || Bowl_CheckPins(1))
-			{
-				Bowl_RemovePlayer(iClient);
-				return Plugin_Stop;
-			}
-			
-			else
-				g_iRemaining_Party1--;
-		}
-		
-		case 2:
-		{
-			char sWeapon[50];
-			GetClientWeapon(iClient, sWeapon, sizeof(sWeapon));
-			
-			if (iClient != g_iCurrentPlayer_Party2)
-				return Plugin_Stop;
-				
-			else if (g_iRemaining_Party2 == 0 || (GetEntProp(GetEntPropEnt(iClient, Prop_Send, "m_hActiveWeapon"), Prop_Send, "m_iClip1") == 0) || Bowl_CheckPins(2))
-			{
-				Bowl_RemovePlayer(iClient);
-				return Plugin_Stop;
-			}
-			
-			else
-				g_iRemaining_Party2--;
-		}
+		Bowl_RemovePlayer(iClient);
+		return Plugin_Stop;
 	}
-	
+
+	if (iLane == 1)
+		g_iRemaining_Party1--;
+	else
+		g_iRemaining_Party2--;
+
 	return Plugin_Continue;
 }
 
 public Action Command_Ready(int iClient, int iArgs)
 {
+	if (!IsValidClient(iClient))
+		return Plugin_Handled;
+
 	if (g_iParty[iClient] != 0)
 	{
 		if (g_iParty[iClient] == 1 && !g_bMatch_Party1 || g_iParty[iClient] == 2 && !g_bMatch_Party2)
@@ -1087,50 +1092,37 @@ public Action Command_Ready(int iClient, int iArgs)
 		PrintToChat(iClient, "\x07FFFFFFPlease join a bowling lane first.");
 		Command_SelectLane(iClient, 0);
 	}
+	
+	return Plugin_Handled;
 }
 
 public Action Command_Leave(int iClient, int iArgs)
 {
-	if (g_iParty[iClient] != 0)
+	if (!IsValidClient(iClient))
+		return Plugin_Handled;
+
+	int iLane = g_iParty[iClient];
+	if (iLane != 1 && iLane != 2)
 	{
-		if (iClient != g_iCurrentPlayer_Party1 && iClient != g_iCurrentPlayer_Party2)
-		{
-			if (g_iParty[iClient] == 1)
-			{
-				g_iReady_Party1--;
-				g_iPlayers_Party1--;
-				
-				PrintToChat(iClient, "\x07FFFFFFYou left Lane 1.");
-				PrintToChat_LeftLane(iClient, 1);
-				
-				Bowl_UpdateLane(1);
-					
-				g_iReady[iClient] = 0;
-				g_iParty[iClient] = 0;
-				g_iScore[iClient] = 0;
-				g_iStrikes[iClient] = 0;
-			}
-			
-			else
-			{
-				g_iReady_Party2--;
-				g_iPlayers_Party2--;
-				
-				PrintToChat(iClient, "\x07FFFFFFYou left Lane 2.");
-				PrintToChat_LeftLane(iClient, 2);
-				
-				Bowl_UpdateLane(2);
-					
-				g_iReady[iClient] = 0;
-				g_iParty[iClient] = 0;
-				g_iScore[iClient] = 0;
-				g_iStrikes[iClient] = 0;
-			}
-		}
-	}
-	
-	else
 		PrintToChat(iClient, "\x07FFFFFFYou are not in any lanes.");
+		return Plugin_Handled;
+	}
+
+	if (Bowl_GetCurrentLane(iClient) != 0)
+	{
+		PrintToChat(iClient, "\x07FFFFFFYou can leave the lane after your turn.");
+		return Plugin_Handled;
+	}
+
+	PrintToChat(iClient, "\x07FFFFFFYou left Lane %i.", iLane);
+	Bowl_LeaveLane(iClient, iLane);
+
+	g_iParty[iClient] = 0;
+	g_iScore[iClient] = 0;
+	g_iStrikes[iClient] = 0;
+	g_bRolled[iClient] = false;
+
+	return Plugin_Handled;
 }
 
 public void OnGameFrame()
@@ -1147,10 +1139,10 @@ public void OnGameFrame()
 		}
 	}
 	
-	else if (!g_bPlayerSelected_Lane2 && g_bMatch_Party2)
+	if (!g_bPlayerSelected_Lane2 && g_bMatch_Party2)
 	{
 		if (g_iFrame_Lane2 + 1 != 12)
-			Bowl_SelectPlayer(2, g_iFrame_Lane2)
+			Bowl_SelectPlayer(2, g_iFrame_Lane2);
 			
 		else
 		{
@@ -1189,35 +1181,138 @@ public void OnEntityCreated(int iEntity, const char[] classname)
 		SDKHook(iEntity, SDKHook_Spawn, Hook_OnEntityCreated);
 }
 
-public Action Hook_OnEntityCreated(int iEntity) {
+public Action Hook_OnEntityCreated(int iEntity)
+{
 	AcceptEntityInput(iEntity, "Kill");
+	return Plugin_Continue;
 }
 
-stock void Bowl_RemovePlayer(int iClient)
+// lane (1 or 2) whose turn the client is playing right now, or 0
+stock int Bowl_GetCurrentLane(int iClient)
 {
-	switch (g_iParty[iClient])
+	if (iClient <= 0)
+		return 0;
+	if (iClient == g_iCurrentPlayer_Party1)
+		return 1;
+	if (iClient == g_iCurrentPlayer_Party2)
+		return 2;
+	return 0;
+}
+
+// balls left in the player's hands (clip of the active weapon), 0 if he has none
+stock int Bowl_GetBalls(int iClient)
+{
+	if (!IsValidClient(iClient) || !IsPlayerAlive(iClient))
+		return 0;
+
+	int iWeapon = GetEntPropEnt(iClient, Prop_Send, "m_hActiveWeapon");
+	if (iWeapon <= MaxClients || !IsValidEntity(iWeapon))
+		return 0;
+
+	return GetEntProp(iWeapon, Prop_Send, "m_iClip1");
+}
+
+// frees the lane for the next turn: the next player is picked on the next game frame
+stock void Bowl_EndTurn(int iLane)
+{
+	if (iLane != 1 && iLane != 2)
+		return;
+
+	if (g_hTeleportTimer[iLane] != INVALID_HANDLE)
+	{
+		KillTimer(g_hTeleportTimer[iLane], false);
+		g_hTeleportTimer[iLane] = INVALID_HANDLE;
+	}
+
+	g_iSelectedUserId[iLane] = 0;
+	switch (iLane)
 	{
 		case 1: g_bPlayerSelected_Lane1 = false, g_iCurrentPlayer_Party1 = 0;
 		case 2: g_bPlayerSelected_Lane2 = false, g_iCurrentPlayer_Party2 = 0;
 	}
-	
-	if (GetEntProp(GetEntPropEnt(iClient, Prop_Send, "m_hActiveWeapon"), Prop_Send, "m_iClip1") >= 2)
+}
+
+// a player leaves his lane: end his turn, or cancel it if he was picked but is not on the lane yet
+stock void Bowl_DropTurn(int iClient)
+{
+	if (iClient < 1 || iClient > MaxClients)
+		return;
+
+	if (Bowl_GetCurrentLane(iClient) != 0)
+		Bowl_RemovePlayer(iClient, false);
+
+	if (!IsClientConnected(iClient))
+		return;
+
+	int iUserId = GetClientUserId(iClient);
+	for (int iLane = 1; iLane <= 2; iLane++)
+	{
+		if (g_iSelectedUserId[iLane] == iUserId)
+			Bowl_EndTurn(iLane);
+	}
+}
+
+// takes a player out of his lane's counters; the caller clears g_iParty
+stock void Bowl_LeaveLane(int iClient, int iLane)
+{
+	Bowl_DropTurn(iClient);
+
+	if (iLane == 1)
+	{
+		if (g_iReady[iClient] == 1 && g_iReady_Party1 > 0)
+			g_iReady_Party1--;
+		if (g_iPlayers_Party1 > 0)
+			g_iPlayers_Party1--;
+	}
+
+	else if (iLane == 2)
+	{
+		if (g_iReady[iClient] == 1 && g_iReady_Party2 > 0)
+			g_iReady_Party2--;
+		if (g_iPlayers_Party2 > 0)
+			g_iPlayers_Party2--;
+	}
+
+	PrintToChat_LeftLane(iClient, iLane);
+	g_iReady[iClient] = 0;
+	Bowl_UpdateLane(iLane);
+}
+
+// ends the turn of the lane's current player
+stock void Bowl_RemovePlayer(int iClient, bool bIdleCheck = true)
+{
+	int iLane = Bowl_GetCurrentLane(iClient);
+	if (iLane == 0)
+		return;
+
+	// free the lane first, so the frame goes on whatever happens to this player
+	Bowl_EndTurn(iLane);
+
+	if (!IsValidClient(iClient))
+		return;
+
+	TF2_RemoveCondition(iClient, TFCond_HalloweenCritCandy);
+
+	// idle: not one ball rolled this turn (2 balls, or 3 on the 10th frame)
+	if (bIdleCheck && g_iBallsGiven[iClient] > 0 && Bowl_GetBalls(iClient) >= g_iBallsGiven[iClient])
 	{
 		g_iStrikes[iClient]++;
 		if (g_iStrikes[iClient] < g_iInactiveStrikes)
 		{
 			PrintToChat(iClient, "\x07FF4040You did not roll this round. You will be kicked from this lane if you idle for %i more frame%s.", g_iInactiveStrikes - g_iStrikes[iClient], (g_iInactiveStrikes - g_iStrikes[iClient] > 1) ? "s" : "");
 		}
-		
+
 		else
 		{
-			PrintToChat(iClient, "\x07FF4040You have been kicked from Lane %i due to inactivity.", g_iParty[iClient]);
+			PrintToChat(iClient, "\x07FF4040You have been kicked from Lane %i due to inactivity.", iLane);
 			Command_Leave(iClient, 0);
 		}
 	}
-	
-	CreateTimer(1.7, Bowl_TeleportOutside, iClient, TIMER_FLAG_NO_MAPCHANGE);
-	TF2_RemoveCondition(iClient, TFCond_HalloweenCritCandy);
+
+	DataPack hPack;
+	CreateDataTimer(1.7, Bowl_TeleportOutside, hPack, TIMER_FLAG_NO_MAPCHANGE);
+	hPack.WriteCell(GetClientUserId(iClient));
+	hPack.WriteCell(iLane);
 }
 
 stock void Bowl_SelectLane(int iClient, int iLane)
@@ -1237,13 +1332,12 @@ stock void Bowl_SelectLane(int iClient, int iLane)
 					{
 						if (g_iParty[iClient] == 2)
 						{
-							g_iPlayers_Party2--;
-							Bowl_UpdateLane(2);
-							
-							if (iClient == g_iCurrentPlayer_Party2)
-								Bowl_RemovePlayer(iClient);
+							Bowl_LeaveLane(iClient, 2);
+							g_iScore[iClient] = 0;
+							g_iStrikes[iClient] = 0;
+							g_bRolled[iClient] = false;
 						}
-					
+
 						if (g_iPlayers_Party1 == 0)
 						{
 							g_iRemaining_Party1 = g_iWaitingForPlayers;
@@ -1285,13 +1379,12 @@ stock void Bowl_SelectLane(int iClient, int iLane)
 					{
 						if (g_iParty[iClient] == 1)
 						{
-							g_iPlayers_Party1--;
-							Bowl_UpdateLane(1);
-							
-							if (iClient == g_iCurrentPlayer_Party1)
-								Bowl_RemovePlayer(iClient);
+							Bowl_LeaveLane(iClient, 1);
+							g_iScore[iClient] = 0;
+							g_iStrikes[iClient] = 0;
+							g_bRolled[iClient] = false;
 						}
-					
+
 						if (g_iPlayers_Party2 == 0)
 						{
 							g_iRemaining_Party2 = g_iWaitingForPlayers;
@@ -1411,8 +1504,8 @@ stock void Bowl_UpdateLane(int iLane)
 			g_iFrame_Lane1 = 0;
 			g_iReady_Party1 = 0;
 			g_iRemaining_Party1 = 0;
-			
-			g_bPlayerSelected_Lane1 = false;
+
+			Bowl_EndTurn(1);
 		}
 	}
 	
@@ -1428,8 +1521,8 @@ stock void Bowl_UpdateLane(int iLane)
 			g_iFrame_Lane2 = 0;
 			g_iReady_Party2 = 0;
 			g_iRemaining_Party2 = 0;
-			
-			g_bPlayerSelected_Lane2 = false;
+
+			Bowl_EndTurn(2);
 		}
 	}
 }
@@ -1505,119 +1598,128 @@ stock void Bowl_ShowScores(int iLane)
 	}
 }
 
-stock bool Bowl_SelectPlayer(int iLane, int iFrame)
+stock void Bowl_SelectPlayer(int iLane, int iFrame)
 {
 	if (iFrame == 1)
 	{
 		for (int i = 1; i <= MaxClients; i++)
-			g_iReady[i] = 0;
+			if (g_iParty[i] == iLane)
+				g_iReady[i] = 0;
 	}
-	
-	bool bChosen = false
+
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsValidClient(i))
+		if (IsValidClient(i) && !IsFakeClient(i) && GetClientTeam(i) >= 1 && g_iParty[i] == iLane && !g_bRolled[i])
 		{
-			if (!IsFakeClient(i) && GetClientTeam(i) >= 1 && g_iParty[i] == iLane && !g_bRolled[i])
+			g_bRolled[i] = true;
+
+			// drops any older teleport timer of this lane
+			Bowl_EndTurn(iLane);
+			switch (iLane)
 			{
-				switch (iLane)
-				{
-					case 1: g_bPlayerSelected_Lane1 = true;
-					case 2: g_bPlayerSelected_Lane2 = true;
-				}
-				
-				bChosen = true;
-				g_bRolled[i] = true;
-				
-				if (g_hTeleportTimer[iLane] != INVALID_HANDLE)
-				{
-					KillTimer(g_hTeleportTimer[iLane], false);
-					g_hTeleportTimer[iLane] = INVALID_HANDLE;
-				}
-				
-				g_hTeleportTimer[iLane] = CreateTimer(3.0, Timer_TeleportPlayer, i, TIMER_FLAG_NO_MAPCHANGE);
-				break;
+				case 1: g_bPlayerSelected_Lane1 = true;
+				case 2: g_bPlayerSelected_Lane2 = true;
 			}
+
+			g_iSelectedUserId[iLane] = GetClientUserId(i);
+			g_hTeleportTimer[iLane] = CreateTimer(3.0, Timer_TeleportPlayer, iLane, TIMER_FLAG_NO_MAPCHANGE);
+			return;
 		}
 	}
-	
-	// no players was chosen = all players have played this frame
-	if (!bChosen)
+
+	// no player was chosen = all players have played this frame
+	for (int i = 1; i <= MaxClients; i++)
 	{
-		for (int i = 1; i <= MaxClients; i++)
-		{
-			if (g_iParty[i] == iLane)
-				g_bRolled[i] = false;
-		}
-		
-		switch (iLane)
-		{
-			case 1: g_bPlayerSelected_Lane1 = false, g_iFrame_Lane1++;
-			case 2: g_bPlayerSelected_Lane2 = false, g_iFrame_Lane2++;
-		}
+		if (g_iParty[i] == iLane)
+			g_bRolled[i] = false;
 	}
-	
-	else
+
+	switch (iLane)
 	{
-		switch (iLane)
-		{
-			case 1: g_bPlayerSelected_Lane1 = true;
-			case 2: g_bPlayerSelected_Lane2 = true;
-		}
+		case 1: g_bPlayerSelected_Lane1 = false, g_iFrame_Lane1++;
+		case 2: g_bPlayerSelected_Lane2 = false, g_iFrame_Lane2++;
 	}
 }
 
-public Action Timer_TeleportPlayer(Handle hTimer, int iClient)
+public Action Timer_TeleportPlayer(Handle hTimer, int iLane)
 {
-	g_hTeleportTimer[g_iParty[iClient]] = INVALID_HANDLE;
-	StripWeapons(iClient);
-	
-	switch (g_iParty[iClient])
+	g_hTeleportTimer[iLane] = INVALID_HANDLE;
+
+	int iClient = GetClientOfUserId(g_iSelectedUserId[iLane]);
+	g_iSelectedUserId[iLane] = 0;
+
+	// the session ended meanwhile
+	if ((iLane == 1 && !g_bMatch_Party1) || (iLane == 2 && !g_bMatch_Party2))
+		return Plugin_Stop;
+
+	// the picked player left the lane or the server: pick the next one
+	if (!IsValidClient(iClient) || g_iParty[iClient] != iLane)
 	{
-		case 1: g_iCurrentPlayer_Party1 = iClient, Bowl_TeleportToLane(iClient, 1), TeleportPins(1), Bowl_GiveLooseCannon(iClient, g_iFrame_Lane1);
-		case 2: g_iCurrentPlayer_Party2 = iClient, Bowl_TeleportToLane(iClient, 2), TeleportPins(2), Bowl_GiveLooseCannon(iClient, g_iFrame_Lane2);
+		Bowl_EndTurn(iLane);
+		return Plugin_Stop;
 	}
-	
+
+	// teleporting a taunting player leaves him stuck in a T-pose
+	if (TF2_IsPlayerInCondition(iClient, TFCond_Taunting))
+		TF2_RemoveCondition(iClient, TFCond_Taunting);
+
+	if (!IsPlayerAlive(iClient))
+		TF2_RespawnPlayer(iClient);
+
+	StripWeapons(iClient);
+
+	switch (iLane)
+	{
+		case 1: g_iCurrentPlayer_Party1 = iClient;
+		case 2: g_iCurrentPlayer_Party2 = iClient;
+	}
+
+	Bowl_TeleportToLane(iClient, iLane);
+	TeleportPins(iLane);
+	Bowl_GiveLooseCannon(iClient, (iLane == 1) ? g_iFrame_Lane1 : g_iFrame_Lane2);
+
 	EmitSoundToAll(SOUND_TELEPORT_PLAYING, iClient);
 	EmitSoundToAll(SOUND_TELEPORT_PLAYING, iClient);
 	Bowl_TeleportParticle(iClient, true);
+
+	return Plugin_Stop;
 }
 
 stock void Bowl_GiveLooseCannon(int iClient, int iFrame)
 {
-	if (IsValidClient(iClient) && IsPlayerAlive(iClient))
+	g_iBallsGiven[iClient] = 0;
+	if (!IsValidClient(iClient) || !IsPlayerAlive(iClient))
+		return;
+
+	TF2Items_GiveWeapon(iClient, 996);
+	TF2_AddCondition(iClient, TFCond_HalloweenCritCandy, 9999.9);
+
+	int iWeapon = GetPlayerWeaponSlot(iClient, 0);
+	if (!IsValidEntity(iWeapon))
 	{
-		TF2Items_GiveWeapon(iClient, 996);
-		TF2_AddCondition(iClient, TFCond_HalloweenCritCandy, 9999.9);
-		
-		int iWeapon = GetPlayerWeaponSlot(iClient, 0);
-		if (IsValidEntity(iWeapon))
-		{
-			SetEntProp(iClient, Prop_Send, "m_bDrawViewmodel", 0);
-			if (iFrame == 10)
-			{
-				int iAmmoTable = FindSendPropInfo("CTFWeaponBase", "m_iClip1");
-				SetEntData(iWeapon, iAmmoTable, 3, 4, true);
-				
-				PrintToChat(iClient, "\x07FFFFFFIt's the last frame! You get up to 3 bowls.");
-			}
-			
-			else
-			{
-				int iAmmoTable = FindSendPropInfo("CTFWeaponBase", "m_iClip1");
-				SetEntData(iWeapon, iAmmoTable, 2, 4, true);
-				
-				PrintToChat(iClient, "\x07FFFFFFIt's your turn! You get up to 2 bowls.");
-			}
-			
-			if (g_iStrikes[iClient] + 1 >= g_iInactiveStrikes)
-				PrintToChat(iClient, "\x07FF4040You will be kicked from this lane if you do not roll.");
-				
-			int iOffset = GetEntProp(iWeapon, Prop_Send, "m_iPrimaryAmmoType", 1)*4;
-			int iAmmoTable = FindSendPropInfo("CTFPlayer", "m_iAmmo");
-			SetEntData(iClient, iAmmoTable+iOffset, 0, 4, true);
-		}
+		LogError("Could not give the Loose Cannon to %N.", iClient);
+		return;
 	}
+
+	// hold the ball, so the balls left are read from this weapon
+	SetEntPropEnt(iClient, Prop_Send, "m_hActiveWeapon", iWeapon);
+	SetEntProp(iClient, Prop_Send, "m_bDrawViewmodel", 0);
+
+	g_iBallsGiven[iClient] = (iFrame == 10) ? 3 : 2;
+	int iClipTable = FindSendPropInfo("CTFWeaponBase", "m_iClip1");
+	SetEntData(iWeapon, iClipTable, g_iBallsGiven[iClient], 4, true);
+
+	if (iFrame == 10)
+		PrintToChat(iClient, "\x07FFFFFFIt's the last frame! You get up to 3 bowls.");
+	else
+		PrintToChat(iClient, "\x07FFFFFFIt's your turn! You get up to 2 bowls.");
+
+	if (g_iStrikes[iClient] + 1 >= g_iInactiveStrikes)
+		PrintToChat(iClient, "\x07FF4040You will be kicked from this lane if you do not roll.");
+
+	int iOffset = GetEntProp(iWeapon, Prop_Send, "m_iPrimaryAmmoType", 1)*4;
+	int iAmmoTable = FindSendPropInfo("CTFPlayer", "m_iAmmo");
+	SetEntData(iClient, iAmmoTable+iOffset, 0, 4, true);
 }
 
 stock void Bowl_TeleportToLane(int iClient, int iLane)
@@ -1653,44 +1755,51 @@ stock void Bowl_TeleportToLane(int iClient, int iLane)
 	{
 		ShowSyncHudText(iClient, g_hHud_Frame, "- Frame %i -", g_iFrame_Lane1);
 		g_iRemaining_Party1 = g_iRollTime;
-		CreateTimer(1.0, Timer_PlayCountdown, iClient, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
+		CreateTimer(1.0, Timer_PlayCountdown, GetClientUserId(iClient), TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
 	}
 	
 	else
 	{
 		ShowSyncHudText(iClient, g_hHud_Frame, "- Frame %i -", g_iFrame_Lane2);
 		g_iRemaining_Party2 = g_iRollTime;
-		CreateTimer(1.0, Timer_PlayCountdown, iClient, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
+		CreateTimer(1.0, Timer_PlayCountdown, GetClientUserId(iClient), TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
 	}
 }
 
-public Action Bowl_TeleportOutside(Handle hTimer, int iClient)
+public Action Bowl_TeleportOutside(Handle hTimer, DataPack hPack)
 {
+	hPack.Reset();
+	int iClient = GetClientOfUserId(hPack.ReadCell());
+	int iLane = hPack.ReadCell();
+
+	if (!IsValidClient(iClient))
+		return Plugin_Stop;
+
 	float flPos[3];
-	if (g_iParty[iClient] == 1)
+	if (iLane == 1)
 	{
 		flPos[0] = g_sLane1_ExitPos[0];
 		flPos[1] = g_sLane1_ExitPos[1];
 		flPos[2] = g_sLane1_ExitPos[2];
 	}
-	
+
 	else
 	{
 		flPos[0] = g_sLane2_ExitPos[0];
 		flPos[1] = g_sLane2_ExitPos[1];
 		flPos[2] = g_sLane2_ExitPos[2];
 	}
-	
+
 	if (IsPlayerAlive(iClient))
 	{
 		TeleportEntity(iClient, flPos, NULL_VECTOR, NULL_VECTOR);
 		TF2_RegeneratePlayer(iClient);
-		
+
 		EmitSoundToAll(SOUND_TELEPORT_EXIT, iClient);
 		EmitSoundToAll(SOUND_TELEPORT_EXIT, iClient);
 		Bowl_TeleportParticle(iClient, false);
 	}
-	
+
 	SetEntProp(iClient, Prop_Send, "m_bDrawViewmodel", 1);
 	if (IsFlagSet(iClient, HIDEHUD_HEALTH))
 	{
@@ -1698,10 +1807,14 @@ public Action Bowl_TeleportOutside(Handle hTimer, int iClient)
 		HideHUD ^= HIDEHUD_HEALTH;
 		SetEntProp(iClient, Prop_Send, "m_iHideHUD", HideHUD);
 	}
+
+	return Plugin_Stop;
 }
 
 stock void Bowl_RestoreDefaults(int iLane)
 {
+	Bowl_EndTurn(iLane);
+
 	switch (iLane)
 	{
 		case 1:
@@ -1732,32 +1845,19 @@ stock void Bowl_RestoreDefaults(int iLane)
 
 stock void Bowl_ResetPlayer(int iClient)
 {
-	if (g_iParty[iClient] != 0)
-	{
-		if (g_iParty[iClient] == 1)
-		{
-			g_iPlayers_Party1--;
-			PrintToChat_LeftLane(iClient, 1);
-			Bowl_UpdateLane(1);
-		}
-		
-		else if (g_iParty[iClient] == 2)
-		{
-			g_iPlayers_Party2--;
-			PrintToChat_LeftLane(iClient, 2);
-			Bowl_UpdateLane(2);
-		}
-		
-		g_iParty[iClient] = 0;
-	}
-	
+	// end or cancel his turn while he still counts as a lane member, or the lane waits for him forever
+	int iLane = g_iParty[iClient];
+	if (iLane == 1 || iLane == 2)
+		Bowl_LeaveLane(iClient, iLane);
+	else
+		Bowl_DropTurn(iClient);
+
+	g_iParty[iClient] = 0;
 	g_iScore[iClient] = 0;
 	g_iReady[iClient] = 0;
 	g_bRolled[iClient] = false;
 	g_iStrikes[iClient] = 0;
-	
-	if (iClient == g_iCurrentPlayer_Party1 || iClient == g_iCurrentPlayer_Party2)
-		Bowl_RemovePlayer(iClient);
+	g_iBallsGiven[iClient] = 0;
 }
 
 public Action Bowl_EndSession(Handle hTimer, int iLane)
@@ -1770,7 +1870,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	
 	int highestScore = 0;
 	int highestScoreClient = -1;
-	for (int z = 1; z <= GetMaxClients(); z++)
+	for (int z = 1; z <= MaxClients; z++)
 	{
 		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > highestScore)
 		{
@@ -1781,7 +1881,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	
 	int secondHighestScore = 0;
 	int secondHighestScoreClient = -1;
-	for (int z = 1; z <= GetMaxClients(); z++)
+	for (int z = 1; z <= MaxClients; z++)
 	{
 		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > secondHighestScore && z != highestScoreClient)
 		{
@@ -1792,7 +1892,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	
 	int thirdHighestScore = 0;
 	int thirdHighestScoreClient = -1;
-	for (int z = 1; z <= GetMaxClients(); z++)
+	for (int z = 1; z <= MaxClients; z++)
 	{
 		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > thirdHighestScore && z != highestScoreClient && z != secondHighestScoreClient)
 		{
@@ -1803,7 +1903,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	
 	int fourthHighestScore = 0;
 	int fourthHighestScoreClient = -1;
-	for (int z = 1; z <= GetMaxClients(); z++)
+	for (int z = 1; z <= MaxClients; z++)
 	{
 		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > fourthHighestScore && z != highestScoreClient && z != secondHighestScoreClient && z != thirdHighestScoreClient)
 		{
@@ -1814,7 +1914,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	
 	int fifthHighestScore = 0;
 	int fifthHighestScoreClient = -1;
-	for (int z = 1; z <= GetMaxClients(); z++)
+	for (int z = 1; z <= MaxClients; z++)
 	{
 		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > fifthHighestScore && z != highestScoreClient && z != secondHighestScoreClient && z != thirdHighestScoreClient && z != fourthHighestScoreClient)
 		{
@@ -1825,7 +1925,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	
 	int sixthHighestScore = 0;
 	int sixthHighestScoreClient = -1;
-	for (int z = 1; z <= GetMaxClients(); z++)
+	for (int z = 1; z <= MaxClients; z++)
 	{
 		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > sixthHighestScore && z != highestScoreClient && z != secondHighestScoreClient && z != thirdHighestScoreClient && z != fourthHighestScoreClient && z != fifthHighestScoreClient)
 		{
@@ -1926,6 +2026,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	}
 	
 	PrintToChatAll("\x07ADFF2FThe session on Lane %i has just ended. The lane is now open.\n%s", iLane, sFormatChat);
+	return Plugin_Stop;
 }
 
 stock void Bowl_VerifyPins()
@@ -2254,7 +2355,7 @@ stock void StripWeapons(int iClient)
 		TF2_RemoveWeaponSlot(iClient, i);
 }
 
-stock int FindTargetByName(char[] name)
+stock int FindTargetByName(const char[] name)
 {
 	for (int iClient = 1; iClient <= MaxClients; iClient++)
 	{
@@ -2293,6 +2394,8 @@ public Action Timer_DeleteParticles(Handle hTimer, int iParticle)
 		if (StrEqual(sClassname, "info_particle_system", false))
 			AcceptEntityInput(iParticle, "Kill");
 	}
+	
+	return Plugin_Stop;
 }
 
 stock int GetPinCount()
