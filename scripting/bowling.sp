@@ -2035,6 +2035,8 @@ stock void Bowl_VerifyPins()
 		Bowl_ConnectPins();
 }
 
+bool g_bPinsPending;
+
 stock void Bowl_ConnectPins()
 {
 	// kick old bots by hand: bot_kick needs sv_cheats, and flipping sv_cheats takes the anti-cheat (StAC) down
@@ -2044,11 +2046,38 @@ stock void Bowl_ConnectPins()
 			KickClientEx(i);
 	}
 
+	// add the pins on the next frame, never from inside a client callback, and only once
+	if (!g_bPinsPending)
+	{
+		g_bPinsPending = true;
+		RequestFrame(Frame_AddPins);
+	}
+}
+
+public void Frame_AddPins(any aData)
+{
+	g_bPinsPending = false;
+	if (GetPinCount() > 0)
+		return;
+
+	// The engine `bot` command is FCVAR_CHEAT, so with sv_cheats 0 it adds nothing (titantf/titan#322).
+	// Drop the cheat flag from `bot` only, run the queued commands right now, then put the flag back,
+	// so sv_cheats never changes (StAC) and no other command or player ever sees `bot` without it.
+	int iFlags = GetCommandFlags("bot");
+	if (iFlags != INVALID_FCVAR_FLAGS)
+		SetCommandFlags("bot", iFlags & ~FCVAR_CHEAT);
+
 	ServerCommand("bot -team red -class medic -name Pin#1; bot -team red -class medic -name Pin#2; bot -team red -class medic -name Pin#3; bot -team red -class medic -name Pin#4; bot -team red -class medic -name Pin#5; bot -team red -class medic -name Pin#6;");
 	ServerCommand("bot -team red -class medic -name Pin#7; bot -team red -class medic -name Pin#8; bot -team red -class medic -name Pin#9; bot -team red -class medic -name Pin#10");
 	
 	ServerCommand("bot -team red -class medic -name Pin#11; bot -team red -class medic -name Pin#12; bot -team red -class medic -name Pin#13; bot -team red -class medic -name Pin#14; bot -team red -class medic -name Pin#15; bot -team red -class medic -name Pin#16;");
 	ServerCommand("bot -team red -class medic -name Pin#17; bot -team red -class medic -name Pin#18; bot -team red -class medic -name Pin#19; bot -team red -class medic -name Pin#20");
+	ServerExecute();
+
+	if (iFlags != INVALID_FCVAR_FLAGS)
+		SetCommandFlags("bot", iFlags);
+
+	LogMessage("Bowling: added %i pin bots (sv_cheats untouched).", GetPinCount());
 }
 
 stock void TeleportPins(int iLane)
