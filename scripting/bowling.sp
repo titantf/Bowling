@@ -157,7 +157,7 @@ public void OnPluginStart()
 	RegAdminCmd("sm_teleport", Command_Teleport, ADMFLAG_GENERIC, "Used to teleport a player to where you are pointing at. Use this to setup your pins.");
 	RegAdminCmd("sm_getpos", Command_GetPos, ADMFLAG_GENERIC, "Used to print the coordinates of all pins from either lanne 1 or 2. Use this after setting up the positions using sm_teleport.");
 	
-	RegAdminCmd("sm_bowl_pincheck", Command_PinCheck, ADMFLAG_ROOT, "Sets up the pins of both lanes, knocks one down and logs the result.");
+	RegAdminCmd("sm_bowl_pincheck", Command_PinCheck, ADMFLAG_RCON, "Sets up the pins of both lanes, knocks one down and logs the result.");
 	
 	g_cvMaxPlayers = CreateConVar("bowling_maxplayers", "6", "Sets the maximum players per lane.", FCVAR_NOTIFY, true, 1.0, true, 6.0);
 	g_cvWFP_Time = CreateConVar("bowling_wfp_time", "120", "Sets the maximum waiting for players time.", FCVAR_NOTIFY, true, 10.0, true, 600.0);
