@@ -19,6 +19,7 @@ bool bSteamTools;
 
 #define PLUGIN_VERSION "1.3"
 #define HIDEHUD_HEALTH (1 << 3)
+#define PIN_TOTAL 20 // 10 per lane
 
 #define SOUND_ROLL 	"bowling/roll.wav"
 #define SOUND_HIT 	"bowling/hit.wav"
@@ -155,6 +156,8 @@ public void OnPluginStart()
 	
 	RegAdminCmd("sm_teleport", Command_Teleport, ADMFLAG_GENERIC, "Used to teleport a player to where you are pointing at. Use this to setup your pins.");
 	RegAdminCmd("sm_getpos", Command_GetPos, ADMFLAG_GENERIC, "Used to print the coordinates of all pins from either lanne 1 or 2. Use this after setting up the positions using sm_teleport.");
+	
+	RegAdminCmd("sm_bowl_pincheck", Command_PinCheck, ADMFLAG_ROOT, "Sets up the pins of both lanes, knocks one down and logs the result.");
 	
 	g_cvMaxPlayers = CreateConVar("bowling_maxplayers", "6", "Sets the maximum players per lane.", FCVAR_NOTIFY, true, 1.0, true, 6.0);
 	g_cvWFP_Time = CreateConVar("bowling_wfp_time", "120", "Sets the maximum waiting for players time.", FCVAR_NOTIFY, true, 10.0, true, 600.0);
@@ -2060,24 +2063,74 @@ public void Frame_AddPins(any aData)
 	if (GetPinCount() > 0)
 		return;
 
-	// The engine `bot` command is FCVAR_CHEAT, so with sv_cheats 0 it adds nothing (titantf/titan#322).
-	// Drop the cheat flag from `bot` only, run the queued commands right now, then put the flag back,
-	// so sv_cheats never changes (StAC) and no other command or player ever sees `bot` without it.
-	int iFlags = GetCommandFlags("bot");
-	if (iFlags != INVALID_FCVAR_FLAGS)
-		SetCommandFlags("bot", iFlags & ~FCVAR_CHEAT);
+	// The engine `bot` command adds nothing on a server with sv_cheats 0, also with its cheat flag
+	// removed (titantf/titan#322). The pins are plain fake clients: no bot AI, so they stand still,
+	// and OnClientPutInServer keeps them in spectate until a lane sets them up.
+	char sPin[32];
+	for (int i = 1; i <= PIN_TOTAL; i++)
+	{
+		Format(sPin, sizeof(sPin), "Pin#%i", i);
+		if (CreateFakeClient(sPin) == 0)
+			break;
+	}
 
-	ServerCommand("bot -team red -class medic -name Pin#1; bot -team red -class medic -name Pin#2; bot -team red -class medic -name Pin#3; bot -team red -class medic -name Pin#4; bot -team red -class medic -name Pin#5; bot -team red -class medic -name Pin#6;");
-	ServerCommand("bot -team red -class medic -name Pin#7; bot -team red -class medic -name Pin#8; bot -team red -class medic -name Pin#9; bot -team red -class medic -name Pin#10");
-	
-	ServerCommand("bot -team red -class medic -name Pin#11; bot -team red -class medic -name Pin#12; bot -team red -class medic -name Pin#13; bot -team red -class medic -name Pin#14; bot -team red -class medic -name Pin#15; bot -team red -class medic -name Pin#16;");
-	ServerCommand("bot -team red -class medic -name Pin#17; bot -team red -class medic -name Pin#18; bot -team red -class medic -name Pin#19; bot -team red -class medic -name Pin#20");
-	ServerExecute();
+	int iAdded = GetPinCount();
+	if (iAdded < PIN_TOTAL)
+		LogError("Bowling: only %i of %i pins could join, the server has %i slots.", iAdded, PIN_TOTAL, MaxClients);
+	else
+		LogMessage("Bowling: added %i pins (sv_cheats untouched).", iAdded);
+}
 
-	if (iFlags != INVALID_FCVAR_FLAGS)
-		SetCommandFlags("bot", iFlags);
+/** A pin joins RED as a Medic and spawns; TeleportPins puts it on its spot. */
+stock void SpawnPin(int iPin)
+{
+	ChangeClientTeam(iPin, view_as<int>(TFTeam_Red));
+	TF2_SetPlayerClass(iPin, TFClass_Medic, false, true);
+	SetEntProp(iPin, Prop_Send, "m_iDesiredPlayerClass", view_as<int>(TFClass_Medic));
+	TF2_RespawnPlayer(iPin);
+}
 
-	LogMessage("Bowling: added %i pin bots (sv_cheats untouched).", GetPinCount());
+/**
+ * sm_bowl_pincheck: set up both lanes, count the pins that stand on their spot, knock one pin of
+ * each lane down and log the result. Refused while a lane is in use.
+ */
+public Action Command_PinCheck(int iClient, int iArgs)
+{
+	if (g_bMatch_Party1 || g_bMatch_Party2)
+	{
+		ReplyToCommand(iClient, "[SM] A lane is in use. Try again when both lanes are free.");
+		return Plugin_Handled;
+	}
+
+	char sPin[32];
+	for (int iLane = 1; iLane <= 2; iLane++)
+	{
+		TeleportPins(iLane);
+
+		int iStanding, iFirst;
+		for (int i = (iLane - 1) * 10 + 1; i <= iLane * 10; i++)
+		{
+			Format(sPin, sizeof(sPin), "Pin#%i", i);
+			int iPin = FindTargetByName(sPin);
+			if (iPin == 0 || !IsPlayerAlive(iPin))
+				continue;
+			iStanding++;
+			if (iFirst == 0)
+				iFirst = iPin;
+		}
+
+		bool bDown;
+		if (iFirst != 0)
+		{
+			SDKHooks_TakeDamage(iFirst, 0, 0, 1000.0, DMG_CRUSH);
+			bDown = !IsPlayerAlive(iFirst);
+		}
+		LogMessage("Bowling pin check: lane %i has %i of 10 pins standing, a hit pin falls: %s.", iLane, iStanding, bDown ? "yes" : "no");
+	}
+
+	// OnGameFrame puts the pins back in spectate on the next frame.
+	ReplyToCommand(iClient, "[SM] Pin check done, see the server log.");
+	return Plugin_Handled;
 }
 
 stock void TeleportPins(int iLane)
@@ -2097,8 +2150,7 @@ stock void TeleportPins(int iLane)
 						
 						if (StrEqual(sName, "Pin#1") || StrEqual(sName, "Pin#2") || StrEqual(sName, "Pin#3") || StrEqual(sName, "Pin#4") || StrEqual(sName, "Pin#5") || StrEqual(sName, "Pin#6") || StrEqual(sName, "Pin#7") || StrEqual(sName, "Pin#8") || StrEqual(sName, "Pin#9") || StrEqual(sName, "Pin#10"))
 						{
-							ChangeClientTeam(i, 2);
-							TF2_RespawnPlayer(i);
+							SpawnPin(i);
 						}
 					}
 				}
@@ -2199,8 +2251,7 @@ stock void TeleportPins(int iLane)
 						
 						if (StrEqual(sName, "Pin#11") || StrEqual(sName, "Pin#12") || StrEqual(sName, "Pin#13") || StrEqual(sName, "Pin#14") || StrEqual(sName, "Pin#15") || StrEqual(sName, "Pin#16") || StrEqual(sName, "Pin#17") || StrEqual(sName, "Pin#18") || StrEqual(sName, "Pin#19") || StrEqual(sName, "Pin#20"))
 						{
-							ChangeClientTeam(i, 2);
-							TF2_RespawnPlayer(i);
+							SpawnPin(i);
 						}
 					}
 				}
@@ -2437,9 +2488,13 @@ public Action Timer_DeleteParticles(Handle hTimer, int iParticle)
 stock int GetPinCount()
 {
 	int iCount;
+	char sName[MAX_NAME_LENGTH];
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsValidClient(i) && IsFakeClient(i))
+		if (!IsValidClient(i) || !IsFakeClient(i))
+			continue;
+		GetClientName(i, sName, sizeof(sName));
+		if (StrContains(sName, "Pin#") == 0) // not the other bots a server may add
 			iCount++;
 	}
 	
