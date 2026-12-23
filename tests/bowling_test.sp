@@ -47,7 +47,12 @@ public void OnPluginStart()
 
 public void OnMapStart()
 {
-	CreateTimer(8.0, Timer_AddBots, _, TIMER_FLAG_NO_MAPCHANGE);
+	char map[64];
+	GetCurrentMap(map, sizeof(map));
+	if (StrContains(map, "bowl_") == 0)
+	{
+		CreateTimer(8.0, Timer_AddBots, _, TIMER_FLAG_NO_MAPCHANGE);
+	}
 }
 
 // Scoring -----------------------------------------------------------------------------------------------------------

@@ -76,23 +76,30 @@ exec 9<>"$W/console"
 cd "$SRV"
 # script gives the server a terminal, so its output reaches the log at once
 setsid script -qfc "env LD_LIBRARY_PATH=.:bin ./srcds_linux -game tf -console -norestart -insecure -nohltv -port 27015 +ip 127.0.0.1 +sv_lan 1 +sv_voiceenable 0 +sv_allowupload 0 +maxplayers 32 +map $MAP" /dev/null <"$W/console" >"$LOG" 2>&1 &
-wait_for() { # <seconds> <regex>
+wait_for() { # <seconds> <regex> [seconds without a new line that mean it is stuck]
 	local end=$((SECONDS + $1))
 	while ((SECONDS < end)); do
 		if logs | grep -qE -- "$2"; then return 0; fi
-		sleep 5
+		if logs | grep -qE 'FAIL|Exception reported'; then echo "stopped early, the log has a mistake"; return 1; fi
+		if [[ -n ${3:-} && -z $(find "$SM/logs" -name '*.log' -newermt "-$3 seconds") ]]; then
+			echo "stopped early, nothing happened for $3 seconds"; return 1
+		fi
+		sleep 2
 	done
 	return 1
 }
 wait_for 180 'Bowling: added 20 pins' || die "no 20 pins"
 wait_for 90 '\[test\] ok: 4 bots play|\[test\] FAIL' || die "no bots"
 wait_for 60 'match started' || die "no match"
-wait_for 600 'lane 1, match ended' || { FAILED=1; echo "::error::the match on lane 1 did not end"; }
+wait_for 600 'lane 1, match ended' 60 || { FAILED=1; echo "::error::the match on lane 1 did not end"; }
 wait_for 30 'a score of 300 is in the database' || true
 sleep 3
 
 say "a hit pin falls; the plugin loads again; another map is left alone"
 echo sm_bowl_pincheck >&9; sleep 3
+# scores of bots go when the plugin starts, a player's score stays
+sqlite3 "$SM/data/sqlite/bowling.sq3" "SELECT steamid, name, best, games, strikes, spares FROM bowling_scores;
+	INSERT INTO bowling_scores (steamid, name, best, games, total) VALUES ('1', 'player', 123, 1, 123);"
 echo "sm plugins reload bowling" >&9; sleep 8
 echo "sm plugins info bowling" >&9; sleep 2
 before=$(logs | grep -c 'Bowling: added' || true)
@@ -123,6 +130,7 @@ check "the lane opens again when its last player leaves in his turn (#4)" 'lane 
 check "the scores of real games" '\[test\] ok: scoring' 7
 check "high scores need no setup (#3)" 'Bowling: high scores are on \(sqlite\), the record is 0\.'
 check "a finished game is in the database (#3)" 'Bowling: a score of 300 is in the database\.'
+check "a player's score is still there after a restart of the plugin (#3)" 'Bowling: high scores are on \(sqlite\), the record is 123\.'
 check "a hit pin falls on both lanes" 'pin check: lane [12] has 10 of 10 pins standing, a hit pin falls: yes' 2
 if logs | grep -E '\[test\] FAIL'; then echo "::error::the test plugin found a mistake"; FAILED=1; fi
 if logs | grep -E 'Exception reported|\[bowling\.smx\].*(cannot|could not|no database|only )|\.smx\] .*Unable to load'; then echo "::error::errors in the log"; FAILED=1; fi

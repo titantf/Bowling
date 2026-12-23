@@ -1,0 +1,41 @@
+# Pictures of this repo's front page on GitHub, at 1440 and 390 wide, light and dark, as a run artifact. By hand, after
+# a change of the README or the banner.
+name: README shots
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: mcr.microsoft.com/playwright:v1.65.2-noble
+    steps:
+      - name: Take them
+        env:
+          PAGE: https://github.com/${{ github.repository }}
+        run: |
+          mkdir -p shots && npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.65.2 >/dev/null
+          cat >shots.mjs <<'JS'
+          import { chromium } from "playwright";
+          const browser = await chromium.launch();
+          for (const width of [1440, 390]) for (const colorScheme of ["light", "dark"]) {
+            const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme, deviceScaleFactor: width === 390 ? 2 : 1 });
+            await page.goto(process.env.PAGE, { waitUntil: "load" });
+            const readme = page.locator("article.markdown-body").first();
+            await readme.waitFor();
+            await page.waitForTimeout(2000);
+            const broken = await readme.locator("img").evaluateAll((all) => all.filter((i) => i.complete && !i.naturalWidth).map((i) => i.src));
+            const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+            console.log(`${width} ${colorScheme}: ${broken.length} broken picture(s) ${broken.join(" ")}, ${wide} px too wide`);
+            await page.screenshot({ path: `shots/${width}-${colorScheme}-top.png` });
+            await readme.screenshot({ path: `shots/${width}-${colorScheme}-readme.png` });
+          }
+          await browser.close();
+          JS
+          node shots.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots
+          path: shots
+          retention-days: 14
