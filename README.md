@@ -1,4 +1,4 @@
-<p align="center"><a href="https://bowl.titan.tf"><img src=".github/banner.webp" alt="Bowling: ten Medics lined up as pins and a lit Loose Cannon ball" width="100%" /></a></p>
+<p align="center"><a href="https://bowl.titan.tf"><img src="https://raw.githubusercontent.com/titantf/Bowling/master/.github/banner.webp" alt="Bowling: ten Medics lined up as pins and a lit Loose Cannon ball" width="100%" /></a></p>
 
 #### Originally made for Titan.TF
 - [Release Trailer](https://www.youtube.com/watch?v=kXK2yqUzSo4) (map shown is an older version of bowl_alley)
