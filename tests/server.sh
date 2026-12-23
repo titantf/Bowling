@@ -125,6 +125,7 @@ check "T2 is never inactive" 'T2 rolled [123] ball\(s\), score [0-9]+, inactive:
 check "somebody who never rolls is inactive for three turns" 'T4 rolled 0 ball\(s\), score 0, inactive: yes' 3
 check "a real ball knocks pins down" '\[test\] a real ball of T2 knocked down pin' 5
 check "a taunt stops when the turn comes (#2)" 'T3 was taunting when the turn came\. Taunt stopped: yes, holds tf_weapon_cannon'
+check "a player dies in his turn" '\[test\] T3 dies with the ball in his hands: yes'
 check "the lane goes on after a death in the turn (#4)" 'lane 2, frame 5, T3 rolled 0 ball'
 check "the lane opens again when its last player leaves in his turn (#4)" 'lane 2, everybody left in frame 8, the lane is open again'
 check "the scores of real games" '\[test\] ok: scoring' 7

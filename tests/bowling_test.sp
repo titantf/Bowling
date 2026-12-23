@@ -195,11 +195,7 @@ public Action Timer_Watch(Handle timer)
 			g_iTurn[i]++;
 			g_iShots[i] = 0;
 			g_iHold[i] = 0;
-			if (i == 3 && g_iTurn[i] == 5)
-			{
-				ForcePlayerSuicide(client);
-			}
-			else if (i == 3 && g_iTurn[i] == 8)
+			if (i == 3 && g_iTurn[i] == 8)
 			{
 				LogMessage("[test] T3 leaves the server in his turn. Taunts gave him empty hands %i time(s).", g_iEmptyHands);
 				KickClient(client);
@@ -212,6 +208,14 @@ public Action Timer_Watch(Handle timer)
 		}
 		g_bHadBall[i] = ball;
 
+		if (i == 3 && ball && g_iTurn[i] == 5)
+		{
+			// Damage, because the game sometimes ignores a forced suicide.
+			SetEntProp(client, Prop_Data, "m_takedamage", 2);
+			SDKHooks_TakeDamage(client, 0, 0, 5000.0, DMG_GENERIC);
+			LogMessage("[test] T3 dies with the ball in his hands: %s", IsPlayerAlive(client) ? "not yet" : "yes");
+			continue;
+		}
 		if (i == 3 && !ball)
 		{
 			if (g_fNoBall[i] != 0.0 && GetGameTime() - g_fNoBall[i] > 0.4 && GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon") == -1)
@@ -242,7 +246,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	vel = { 0.0, 0.0, 0.0 };
 
 	int cannon = Ball(client);
-	bool shoots = i != 4 && !(i == 2 && g_iShots[i] >= 1);
+	bool shoots = i != 4 && !(i == 2 && g_iShots[i] >= 1) && !(i == 3 && g_iTurn[i] == 5);
 	if (cannon == -1 || !shoots || g_iTurn[i] == 0 || !g_bHadBall[i])
 	{
 		return Plugin_Changed;
