@@ -1,0 +1,46 @@
+# Installs a Bowling zip on a clean TF2 server (Metamod and SourceMod only) and lets bots bowl: tests/server.sh.
+# build.yml calls it before each release with the plugin of that commit. By hand it tests a release that is out.
+name: Server test
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release to test, such as v1.4.20 (empty = this commit)
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  server:
+    runs-on: ubuntu-22.04 # it has the i386 packages the game needs
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The zip of a release
+        if: inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/zip"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern bowling.zip --dir "$RUNNER_TEMP/zip"
+      - name: The zip of this commit
+        if: ${{ !inputs.release }}
+        run: |
+          sm=$RUNNER_TEMP/compiler tree=$RUNNER_TEMP/tree
+          mkdir -p "$sm" "$RUNNER_TEMP/zip" "$RUNNER_TEMP/extra" "$tree"/addons/sourcemod/{plugins,configs,translations}
+          curl -fsSL --retry 5 -o "$sm.tgz" https://sm.alliedmods.net/smdrop/1.12/sourcemod-1.12.0-git7265-linux.tar.gz
+          echo "10e91e2baf0417eb8ee1d2a378f2fc7e4375741fb823773f89f80ce85b277e49  $sm.tgz" | sha256sum -c -
+          tar -xzf "$sm.tgz" -C "$sm" addons/sourcemod/scripting
+          (cd scripting && "$sm/addons/sourcemod/scripting/spcomp64" bowling.sp -i"$sm/addons/sourcemod/scripting/include" -E -O2 -v0 \
+            -o"$tree/addons/sourcemod/plugins/bowling.smx")
+          cp -R configs/. "$tree/addons/sourcemod/configs/"
+          cp -R translations/. "$tree/addons/sourcemod/translations/"
+          bash tools/package.sh "$tree" "$RUNNER_TEMP/extra"
+          (cd "$tree" && zip -qr "$RUNNER_TEMP/zip/bowling.zip" .)
+          ls -l "$RUNNER_TEMP/extra" "$RUNNER_TEMP/zip"
+      - name: Install it on a clean server and bowl
+        run: bash tests/server.sh "$RUNNER_TEMP/zip/bowling.zip"
