@@ -175,7 +175,7 @@ void Lane_Leave(int client, bool idle = false)
 	}
 	else if (turn && g_Lane[lane].state != Lane_Over)
 	{
-		Lane_Next(lane);
+		Lane_NextTurn(lane);
 	}
 }
 
@@ -228,11 +228,11 @@ static void Lane_StartMatch(int lane)
 		Lane_Count(lane), standing, PINS, Pins_InServer());
 	g_Lane[lane].frame = 1;
 	g_Lane[lane].bowler = 0;
-	Lane_Next(lane);
+	Lane_NextTurn(lane);
 }
 
 /** Picks the next player, or the next frame when everybody had a turn. */
-static void Lane_Next(int lane)
+static void Lane_NextTurn(int lane)
 {
 	int next = Lane_FirstWaiting(lane);
 	if (next == 0)
@@ -285,7 +285,7 @@ static void Lane_StartTurn(int lane, int client)
 {
 	if (!IsInGame(client) || g_Bowler[client].lane != lane)
 	{
-		Lane_Next(lane);
+		Lane_NextTurn(lane);
 		return;
 	}
 
@@ -364,7 +364,7 @@ static void Lane_EndTurn(int lane)
 	int balls = g_Lane[lane].balls;
 	if (!IsInGame(client))
 	{
-		Lane_Next(lane);
+		Lane_NextTurn(lane);
 		return;
 	}
 
@@ -395,7 +395,7 @@ static void Lane_EndTurn(int lane)
 	{
 		Chat(client, "%t", "Too slow");
 	}
-	Lane_Next(lane);
+	Lane_NextTurn(lane);
 }
 
 /** The player of the turn goes back behind the lane, after a moment to see his pins fall. */
