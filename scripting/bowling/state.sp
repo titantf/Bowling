@@ -69,6 +69,7 @@ ConVar g_cvRollTime;
 ConVar g_cvIdleTurns;
 ConVar g_cvBots;
 ConVar g_cvShared;
+ConVar g_cvPinHealth;
 
 void Lane_Clear(int lane)
 {

@@ -17,6 +17,7 @@ real one. Two lanes, up to six players on each.
 1. Join a team and type `!bowl`, then pick a lane.
 2. Type `!ready`. The match starts when everybody on the lane is ready, or after two minutes.
 3. On your turn you stand on the lane with one ball. Aim at the pins and shoot. You have 10 seconds for each ball.
+   Aim a little up, hold fire for a moment and let go: the ball then blows up between the pins, before it touches the floor.
 4. After ten frames the best score wins.
 
 | Type | What it does |
@@ -73,6 +74,7 @@ Put them in `cfg/server.cfg`.
 | `bowling_roll_time` | 10 | 5, 60 | Seconds to roll each ball |
 | `bowling_inactive_strikes` | 3 | 1, 10 | Turns without a ball before a player is taken off the lane |
 | `bowling_shared` | 0 | 0, 1 | Pins join only for a match, for a server where people do other things too. Read when the map starts |
+| `bowling_pin_health` | 125 | 1, 150 | Health of a pin. Lower makes strikes and spares easier: above 90 a ball that touched the floor fells only the pins it hits, 150 is how it was before |
 | `bowling_bots` | 0 | 0, 1 | Lets bots play, for testing |
 
 **High scores** need no setup: they go to a file on the server, `addons/sourcemod/data/sqlite/bowling.sq3`. To keep them

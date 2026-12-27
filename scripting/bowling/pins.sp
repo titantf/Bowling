@@ -1,8 +1,6 @@
 // The pins: 20 fake clients named Pin#1 to Pin#20, the first ten on lane 1. A pin that is not in use, or fell, is
 // in spectate. With bowling_shared the ten pins of a lane join for a match and leave after it.
 
-#define PIN_HEALTH 150         // a Medic; one hit of the ball takes more
-
 // bowling_shared: slots that stay free for people.
 #define SLOTS_TO_START 4       // after the ten pins of a lane joined
 #define SLOTS_TO_PLAY 2        // with fewer a match ends and its pins leave
@@ -332,7 +330,7 @@ int Pins_Rack(int lane, bool all)
 			Pins_StandUp(client);
 		}
 		TeleportEntity(client, g_vPin[lane][pin], g_vPinAngles[lane], still);
-		SetEntityHealth(client, PIN_HEALTH);
+		SetEntityHealth(client, g_cvPinHealth.IntValue);
 	}
 	return Pins_Standing(lane);
 }

@@ -146,5 +146,6 @@ public Action Command_Help(int client, int args)
 	panel.DrawItem(line, ITEMDRAW_CONTROL);
 	panel.Send(client, Handle_Nothing, 60);
 	delete panel;
+	Chat(client, "%t", "Help aim"); // in chat: the panel has no room for another line in every language
 	return Plugin_Handled;
 }

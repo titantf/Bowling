@@ -738,6 +738,10 @@
 		"chi"	"第 10 格：全中或补中可投第三球。最高 300 分。"
 		"zho"	"第 10 格：全倒或補倒可投第三球。最高 300 分。"
 	}
+	"Help aim"
+	{
+		"en"	"{white}Tip: aim {gold}a little up{white}, {gold}hold fire for a moment{white} and let go. The ball then blows up between the pins, before it touches the floor."
+	}
 	"Help commands"
 	{
 		"en"	"!lane join, !r ready, !leave leave, !btop top 10, !bscore your scores"
