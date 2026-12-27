@@ -1,0 +1,102 @@
+diff --git a/README.md b/README.md
+index 97e150f..26df985 100644
+--- a/README.md
++++ b/README.md
+@@ -17,6 +17,7 @@ real one. Two lanes, up to six players on each.
+ 1. Join a team and type `!bowl`, then pick a lane.
+ 2. Type `!ready`. The match starts when everybody on the lane is ready, or after two minutes.
+ 3. On your turn you stand on the lane with one ball. Aim at the pins and shoot. You have 10 seconds for each ball.
++   Aim a little up, hold fire for a moment and let go: the ball then blows up between the pins, before it touches the floor.
+ 4. After ten frames the best score wins.
+ 
+ | Type | What it does |
+@@ -73,6 +74,7 @@ Put them in `cfg/server.cfg`.
+ | `bowling_roll_time` | 10 | 5, 60 | Seconds to roll each ball |
+ | `bowling_inactive_strikes` | 3 | 1, 10 | Turns without a ball before a player is taken off the lane |
+ | `bowling_shared` | 0 | 0, 1 | Pins join only for a match, for a server where people do other things too. Read when the map starts |
++| `bowling_pin_health` | 125 | 1, 150 | Health of a pin. Lower makes strikes and spares easier: above 90 a ball that touched the floor fells only the pins it hits, 150 is how it was before |
+ | `bowling_bots` | 0 | 0, 1 | Lets bots play, for testing |
+ 
+ **High scores** need no setup: they go to a file on the server, `addons/sourcemod/data/sqlite/bowling.sq3`. To keep them
+diff --git a/scripting/bowling.sp b/scripting/bowling.sp
+index ae5ff47..4697b73 100644
+--- a/scripting/bowling.sp
++++ b/scripting/bowling.sp
+@@ -72,6 +72,9 @@ public void OnPluginStart()
+ 	g_cvRollTime = CreateConVar("bowling_roll_time", "10", "Seconds a player has to roll each ball.", FCVAR_NOTIFY, true, 5.0, true, 60.0);
+ 	g_cvIdleTurns = CreateConVar("bowling_inactive_strikes", "3", "Turns without a rolled ball before a player is taken off the lane.", FCVAR_NOTIFY, true, 1.0, true, 10.0);
+ 	g_cvShared = CreateConVar("bowling_shared", "0", "1 = people do other things on this server too: the pins of a lane join for a match and leave after it, everybody keeps their team, and only the player of the turn can hit a pin. Read when the map starts.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
++	// The ball does 150 to a pin it hits. Its blast does at most 180, and at most 90 after the ball touched the floor,
++	// with half of that at the edge: a pin with a Medic's 150 only fell to the ball itself.
++	g_cvPinHealth = CreateConVar("bowling_pin_health", "125", "Health of a pin. Less = the blast of the ball fells more pins. Counts from the next ball.", FCVAR_NOTIFY, true, 1.0, true, 150.0);
+ 	g_cvBots = CreateConVar("bowling_bots", "0", "1 lets bots that are not pins play. For testing.", _, true, 0.0, true, 1.0);
+ 
+ 	Menus_Start();
+diff --git a/scripting/bowling/menus.sp b/scripting/bowling/menus.sp
+index a3ed854..ef6daec 100644
+--- a/scripting/bowling/menus.sp
++++ b/scripting/bowling/menus.sp
+@@ -146,5 +146,6 @@ public Action Command_Help(int client, int args)
+ 	panel.DrawItem(line, ITEMDRAW_CONTROL);
+ 	panel.Send(client, Handle_Nothing, 60);
+ 	delete panel;
++	Chat(client, "%t", "Help aim"); // in chat: the panel has no room for another line in every language
+ 	return Plugin_Handled;
+ }
+diff --git a/scripting/bowling/pins.sp b/scripting/bowling/pins.sp
+index c86efb2..da89ed5 100644
+--- a/scripting/bowling/pins.sp
++++ b/scripting/bowling/pins.sp
+@@ -1,8 +1,6 @@
+ // The pins: 20 fake clients named Pin#1 to Pin#20, the first ten on lane 1. A pin that is not in use, or fell, is
+ // in spectate. With bowling_shared the ten pins of a lane join for a match and leave after it.
+ 
+-#define PIN_HEALTH 150         // a Medic; one hit of the ball takes more
+-
+ // bowling_shared: slots that stay free for people.
+ #define SLOTS_TO_START 4       // after the ten pins of a lane joined
+ #define SLOTS_TO_PLAY 2        // with fewer a match ends and its pins leave
+@@ -332,7 +330,7 @@ int Pins_Rack(int lane, bool all)
+ 			Pins_StandUp(client);
+ 		}
+ 		TeleportEntity(client, g_vPin[lane][pin], g_vPinAngles[lane], still);
+-		SetEntityHealth(client, PIN_HEALTH);
++		SetEntityHealth(client, g_cvPinHealth.IntValue);
+ 	}
+ 	return Pins_Standing(lane);
+ }
+diff --git a/scripting/bowling/state.sp b/scripting/bowling/state.sp
+index ebe605c..07f03de 100644
+--- a/scripting/bowling/state.sp
++++ b/scripting/bowling/state.sp
+@@ -69,6 +69,7 @@ ConVar g_cvRollTime;
+ ConVar g_cvIdleTurns;
+ ConVar g_cvBots;
+ ConVar g_cvShared;
++ConVar g_cvPinHealth;
+ 
+ void Lane_Clear(int lane)
+ {
+diff --git a/translations/bowling.phrases.txt b/translations/bowling.phrases.txt
+index 803f128..5f9f490 100644
+--- a/translations/bowling.phrases.txt
++++ b/translations/bowling.phrases.txt
+@@ -738,6 +738,18 @@
+ 		"chi"	"第 10 格：全中或补中可投第三球。最高 300 分。"
+ 		"zho"	"第 10 格：全倒或補倒可投第三球。最高 300 分。"
+ 	}
++	"Help aim"
++	{
++		"en"	"{white}Tip: aim {gold}a little up{white}, {gold}hold fire for a moment{white} and let go. The ball then blows up between the pins, before it touches the floor."
++		"de"	"{white}Tipp: Ziel {gold}etwas nach oben{white}, {gold}halte Feuern ganz kurz{white} und lass los. Dann explodiert die Kugel zwischen den Pins, bevor sie den Boden berührt."
++		"es"	"{white}Consejo: apunta {gold}un poco hacia arriba{white}, {gold}mantén disparar un instante{white} y suelta. Así la bola explota entre los bolos, antes de tocar el suelo."
++		"fr"	"{white}Astuce : vise {gold}un peu vers le haut{white}, {gold}garde le tir appuyé un instant{white} et relâche. La boule explose alors entre les quilles, avant de toucher le sol."
++		"pl"	"{white}Rada: celuj {gold}trochę w górę{white}, {gold}przytrzymaj strzał przez chwilę{white} i puść. Kula wybuchnie wtedy między kręglami, zanim dotknie podłogi."
++		"pt"	"{white}Dica: mire {gold}um pouco para cima{white}, {gold}segure o tiro por um instante{white} e solte. Assim a bola explode entre os pinos, antes de tocar o chão."
++		"ru"	"{white}Совет: цельтесь {gold}чуть выше{white}, {gold}чуть задержите огонь{white} и отпустите. Ядро взорвётся среди кеглей, а не на полу."
++		"chi"	"{white}提示：{gold}稍微向上{white}瞄准，{gold}按住开火键一小会儿{white}再松开。炮弹会在落地前于球瓶之间爆炸。"
++		"zho"	"{white}提示：{gold}稍微向上{white}瞄準，{gold}按住開火鍵一小會兒{white}再放開。砲彈會在落地前於球瓶之間爆炸。"
++	}
+ 	"Help commands"
+ 	{
+ 		"en"	"!lane join, !r ready, !leave leave, !btop top 10, !bscore your scores"
