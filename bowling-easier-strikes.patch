@@ -88,14 +88,6 @@ index 803f128..5f9f490 100644
 +	"Help aim"
 +	{
 +		"en"	"{white}Tip: aim {gold}a little up{white}, {gold}hold fire for a moment{white} and let go. The ball then blows up between the pins, before it touches the floor."
-+		"de"	"{white}Tipp: Ziel {gold}etwas nach oben{white}, {gold}halte Feuern ganz kurz{white} und lass los. Dann explodiert die Kugel zwischen den Pins, bevor sie den Boden berührt."
-+		"es"	"{white}Consejo: apunta {gold}un poco hacia arriba{white}, {gold}mantén disparar un instante{white} y suelta. Así la bola explota entre los bolos, antes de tocar el suelo."
-+		"fr"	"{white}Astuce : vise {gold}un peu vers le haut{white}, {gold}garde le tir appuyé un instant{white} et relâche. La boule explose alors entre les quilles, avant de toucher le sol."
-+		"pl"	"{white}Rada: celuj {gold}trochę w górę{white}, {gold}przytrzymaj strzał przez chwilę{white} i puść. Kula wybuchnie wtedy między kręglami, zanim dotknie podłogi."
-+		"pt"	"{white}Dica: mire {gold}um pouco para cima{white}, {gold}segure o tiro por um instante{white} e solte. Assim a bola explode entre os pinos, antes de tocar o chão."
-+		"ru"	"{white}Совет: цельтесь {gold}чуть выше{white}, {gold}чуть задержите огонь{white} и отпустите. Ядро взорвётся среди кеглей, а не на полу."
-+		"chi"	"{white}提示：{gold}稍微向上{white}瞄准，{gold}按住开火键一小会儿{white}再松开。炮弹会在落地前于球瓶之间爆炸。"
-+		"zho"	"{white}提示：{gold}稍微向上{white}瞄準，{gold}按住開火鍵一小會兒{white}再放開。砲彈會在落地前於球瓶之間爆炸。"
 +	}
  	"Help commands"
  	{
