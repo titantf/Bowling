@@ -57,6 +57,20 @@ static int Pins_Expected()
 	return count;
 }
 
+/** Pins that should be in the server and are not. Not expected less in the server: pins of the other lane may be about to leave. */
+static int Pins_Missing()
+{
+	int count;
+	for (int i = 1; i <= PIN_TOTAL; i++)
+	{
+		if (s_iPin[i] == 0 && Pins_Wanted((i - 1) / PINS + 1))
+		{
+			count++;
+		}
+	}
+	return count;
+}
+
 static bool Pins_Wanted(int lane)
 {
 	return !g_bShared || s_bHold[lane] || g_Lane[lane].state >= Lane_Countdown;
@@ -216,7 +230,7 @@ void Pins_Connect(bool fresh)
 			}
 		}
 	}
-	if (!s_bPending && Pins_InServer() < Pins_Expected())
+	if (!s_bPending && Pins_Missing() > 0)
 	{
 		s_bPending = true;
 		RequestFrame(Frame_AddPins);
@@ -258,10 +272,10 @@ static void Pins_Add()
 		}
 	}
 
-	int count = Pins_InServer(), expected = Pins_Expected();
-	if (count < expected)
+	int count = Pins_InServer(), missing = Pins_Missing(), expected = Pins_Expected();
+	if (missing > 0)
 	{
-		LogError("Bowling: only %i of %i pins could join, the server has %i slots.", count, expected, MaxClients);
+		LogError("Bowling: only %i of %i pins could join, the server has %i slots.", expected - missing, expected, MaxClients);
 	}
 	else if (count > before)
 	{
@@ -296,7 +310,7 @@ void Pins_StandUp(int client)
  */
 int Pins_Rack(int lane, bool all)
 {
-	if (all && Pins_InServer() < Pins_Expected())
+	if (all && Pins_Missing() > 0)
 	{
 		Pins_Add();
 	}
