@@ -78,10 +78,10 @@ index ebe605c..07f03de 100644
  void Lane_Clear(int lane)
  {
 diff --git a/translations/bowling.phrases.txt b/translations/bowling.phrases.txt
-index 803f128..5f9f490 100644
+index 803f128..61c88dd 100644
 --- a/translations/bowling.phrases.txt
 +++ b/translations/bowling.phrases.txt
-@@ -738,6 +738,18 @@
+@@ -738,6 +738,10 @@
  		"chi"	"第 10 格：全中或补中可投第三球。最高 300 分。"
  		"zho"	"第 10 格：全倒或補倒可投第三球。最高 300 分。"
  	}
