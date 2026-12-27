@@ -72,6 +72,9 @@ public void OnPluginStart()
 	g_cvRollTime = CreateConVar("bowling_roll_time", "10", "Seconds a player has to roll each ball.", FCVAR_NOTIFY, true, 5.0, true, 60.0);
 	g_cvIdleTurns = CreateConVar("bowling_inactive_strikes", "3", "Turns without a rolled ball before a player is taken off the lane.", FCVAR_NOTIFY, true, 1.0, true, 10.0);
 	g_cvShared = CreateConVar("bowling_shared", "0", "1 = people do other things on this server too: the pins of a lane join for a match and leave after it, everybody keeps their team, and only the player of the turn can hit a pin. Read when the map starts.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	// The ball does 150 to a pin it hits. Its blast does at most 180, and at most 90 after the ball touched the floor,
+	// with half of that at the edge: a pin with a Medic's 150 only fell to the ball itself.
+	g_cvPinHealth = CreateConVar("bowling_pin_health", "125", "Health of a pin. Less = the blast of the ball fells more pins. Counts from the next ball.", FCVAR_NOTIFY, true, 1.0, true, 150.0);
 	g_cvBots = CreateConVar("bowling_bots", "0", "1 lets bots that are not pins play. For testing.", _, true, 0.0, true, 1.0);
 
 	Menus_Start();
