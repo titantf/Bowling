@@ -61,9 +61,16 @@ void Lane_Tick(int lane, float now)
 			{
 				Lane_EndTurn(lane);
 			}
-			else if (Turn_BallLost(lane))
+			else
 			{
-				Turn_GiveBall(client, lane);
+				if (g_bShared)
+				{
+					Turn_KeepOnLane(client, lane);
+				}
+				if (Turn_BallLost(lane))
+				{
+					Turn_GiveBall(client, lane);
+				}
 			}
 		}
 		case Lane_Roll:
@@ -131,9 +138,18 @@ void Lane_Join(int client, int lane)
 	{
 		Chat(client, "%t", "Leave after turn");
 	}
+	else if (g_bShared && g_Lane[lane].state == Lane_Open && Pins_SlotsFree(true) < PINS + SLOTS_TO_START)
+	{
+		Chat(client, "%t", "No pins", PINS + SLOTS_TO_START);
+	}
 	else
 	{
 		Lane_Leave(client);
+		if (g_bShared && TF2_GetClientTeam(client) == TFTeam_Red)
+		{
+			ChangeClientTeam(client, view_as<int>(TFTeam_Blue)); // RED is the pins' team
+			Chat(client, "%t", "Bowlers are BLU");
+		}
 		if (g_Lane[lane].state == Lane_Open)
 		{
 			g_Lane[lane].state = Lane_Waiting;
@@ -199,13 +215,22 @@ void Lane_Reset(int lane)
 	g_Lane[lane].leaver = leaver; // he is still on his way back
 	g_Lane[lane].leaveAt = leaveAt;
 	Pins_Away(lane);
+	Pins_Drop();
 }
 
 static void Lane_StartCountdown(int lane, float now)
 {
+	if (g_bShared && Pins_SlotsFree(false) < PINS + SLOTS_TO_START)
+	{
+		LogMessage("Bowling: lane %i, no match, only %i slots are free.", lane, Pins_SlotsFree(false));
+		ChatLane(lane, "%t", "No pins", PINS + SLOTS_TO_START);
+		Lane_Reset(lane);
+		return;
+	}
 	g_Lane[lane].state = Lane_Countdown;
 	g_Lane[lane].until = now + COUNTDOWN_TIME;
 	g_Lane[lane].second = -1;
+	Pins_Connect(false);
 	ChatLane(lane, "%t", "Match soon", RoundToNearest(COUNTDOWN_TIME));
 	int count = Lane_Count(lane), max = g_cvMaxPlayers.IntValue;
 	if (count < max)

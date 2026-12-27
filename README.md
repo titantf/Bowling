@@ -49,6 +49,11 @@ You need a TF2 server with [SourceMod 1.12](https://www.sourcemod.net/downloads.
 3. Set `maxplayers` to 32. The pins take 20 slots, so 12 are left for people, six on each lane.
 4. Change the map to `bowl_alley_rc1`.
 
+If people do other things on your server as well, set `bowling_shared 1`. The ten pins of a lane then join when a match
+starts and leave when it ends, so they take no slots while nobody bowls. A match needs 14 free slots, and it ends
+when fewer than 2 are left for people. Everybody keeps their team, bowlers go to BLU, other bots stay, `sm_bowl_pincheck` needs 24 free slots, and nobody but
+the player of the turn can hit a pin.
+
 The plugin only does something on maps that start with `bowl_` or `bowling_`. It can stay loaded on a server with other maps.
 
 | File of a release | For |
@@ -67,6 +72,7 @@ Put them in `cfg/server.cfg`.
 | `bowling_wfp_time` | 120 | 10, 600 | Seconds a lane waits for more players |
 | `bowling_roll_time` | 10 | 5, 60 | Seconds to roll each ball |
 | `bowling_inactive_strikes` | 3 | 1, 10 | Turns without a ball before a player is taken off the lane |
+| `bowling_shared` | 0 | 0, 1 | Pins join only for a match, for a server where people do other things too. Read when the map starts |
 | `bowling_bots` | 0 | 0, 1 | Lets bots play, for testing |
 
 **High scores** need no setup: they go to a file on the server, `addons/sourcemod/data/sqlite/bowling.sq3`. To keep them

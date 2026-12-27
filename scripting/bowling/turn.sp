@@ -2,6 +2,7 @@
 
 #define HIDEHUD_HEALTH (1 << 3)
 #define LOOSE_CANNON 996
+#define STRAY_UNITS 400.0      // the pins are about 900 away
 
 void StripWeapons(int client)
 {
@@ -101,6 +102,7 @@ bool Turn_GiveBall(int client, int lane)
 		SetEntProp(client, Prop_Send, "m_bDrawViewmodel", 0);
 		g_Lane[lane].weapon = EntIndexToEntRef(weapon);
 	}
+	g_Lane[lane].thrown = false;
 	SetEntProp(weapon, Prop_Send, "m_iClip1", 1);
 	int ammo = GetEntProp(weapon, Prop_Send, "m_iPrimaryAmmoType");
 	if (ammo >= 0)
@@ -113,6 +115,10 @@ bool Turn_GiveBall(int client, int lane)
 /** The player has shot his ball. */
 bool Turn_BallGone(int lane)
 {
+	if (g_Lane[lane].thrown)
+	{
+		return true; // another plugin may have filled the clip again
+	}
 	int weapon = EntRefToEntIndex(g_Lane[lane].weapon);
 	return g_Lane[lane].weapon != 0 && weapon != INVALID_ENT_REFERENCE && GetEntProp(weapon, Prop_Send, "m_iClip1") <= 0;
 }
@@ -131,9 +137,32 @@ public void Frame_BallSpawned(int ref)
 	}
 	int client = GetEntPropEnt(ref, Prop_Send, "m_hThrower");
 	int lane = (client >= 1 && client <= MaxClients) ? Lane_OfBowler(client) : 0;
-	if (lane != 0 && g_Lane[lane].state == Lane_Aim && !Turn_BallLost(lane))
+	if (lane == 0)
 	{
-		SetEntProp(EntRefToEntIndex(g_Lane[lane].weapon), Prop_Send, "m_iClip1", 0); // one ball at a time, whatever a plugin does to the clip
+		return;
+	}
+	// One ball at a time, whatever a plugin does to the clip.
+	if (g_Lane[lane].thrown)
+	{
+		RemoveEntity(ref);
+		return;
+	}
+	g_Lane[lane].thrown = true;
+	if (!Turn_BallLost(lane))
+	{
+		SetEntProp(EntRefToEntIndex(g_Lane[lane].weapon), Prop_Send, "m_iClip1", 0);
+	}
+}
+
+/** bowling_shared: another plugin took the player away in his turn, such as one for AFK players. */
+void Turn_KeepOnLane(int client, int lane)
+{
+	float position[3];
+	GetClientAbsOrigin(client, position);
+	if (GetVectorDistance(position, g_vPlay[lane]) > STRAY_UNITS)
+	{
+		static const float still[3] = { 0.0, 0.0, 0.0 };
+		TeleportEntity(client, g_vPlay[lane], NULL_VECTOR, still);
 	}
 }
 

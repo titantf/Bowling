@@ -109,6 +109,14 @@ echo "changelevel $MAP" >&9; sleep 45
 last=$(logs | grep -c 'Bowling: added' || true)
 echo "times pins were added: $before before ctf_2fort, $after there, $last after coming back"
 [[ $before == "$after" && $last == $((after + 1)) ]] || { echo "::error::pins on the wrong map, or none after a map change"; FAILED=1; }
+
+say "bowling_shared 1: a server where people do other things too"
+echo 'bowling_shared 1' >>"$TF/cfg/server.cfg"
+echo 'bowling_shared 1' >&9
+echo "changelevel $MAP" >&9
+wait_for 240 '\[test\] shared: done|\[test\] FAIL: shared' || true
+sleep 2
+echo sm_bowl_pincheck >&9; sleep 4
 echo quit >&9; sleep 3
 
 say "the log"
@@ -132,7 +140,13 @@ check "the scores of real games" '\[test\] ok: scoring' 7
 check "high scores need no setup (#3)" 'Bowling: high scores are on \(sqlite\), the record is 0\.'
 check "a finished game is in the database (#3)" 'Bowling: a score of 300 is in the database\.'
 check "a player's score is still there after a restart of the plugin (#3)" 'Bowling: high scores are on \(sqlite\), the record is 123\.'
-check "a hit pin falls on both lanes" 'pin check: lane [12] has 10 of 10 pins standing, a hit pin falls: yes' 2
+check "a hit pin falls on both lanes, with bowling_shared too" 'pin check: lane [12] has 10 of 10 pins standing, a hit pin falls: yes' 4
+check "shared: the plugin loads without pins" 'Bowling: on, shared with what else people do here\.'
+check "shared: ten pins join for a match" 'Bowling: added 10 pins \(sv_cheats untouched\)'
+check "shared: one ball at a time, also when a plugin fills the clip" 'lane 1, frame 1, S1 rolled [12] ball\(s\)'
+check "shared: teams, damage and slots" '\[test\] ok: shared' 10
+check "shared: a match ends when people need its slots" 'lane 1, the match ends, people need the slots of its pins\.'
+check "shared: pins leave after a match and after the check" 'Bowling: (10|20) pins left, [0-9]+ of 32 slots are free\.' 2
 if logs | grep -E '\[test\] FAIL'; then echo "::error::the test plugin found a mistake"; FAILED=1; fi
 if logs | grep -E 'Exception reported|\[bowling\.smx\].*(cannot|could not|no database|only )|\.smx\] .*Unable to load'; then echo "::error::errors in the log"; FAILED=1; fi
 sqlite3 -header "$SM/data/sqlite/bowling.sq3" 'SELECT * FROM bowling_scores' || true

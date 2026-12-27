@@ -6,6 +6,8 @@
  *   Lane 2   T3 taunts whenever he has no ball, dies during the turn of frame 5 and leaves in frame 8.
  *            T4 never rolls: off the lane after three turns.
  *
+ * With bowling_shared 1 (the last map of the test) other bots play instead, see "Shared" below.
+ *
  * tests/server.sh reads the results from the plugin's own log lines, and the "[test]" lines of this file.
  */
 
@@ -32,6 +34,7 @@ float g_fNoBall[TESTERS + 1];
 int g_iFell;                       // pins that T2's real balls knocked down
 int g_iEmptyHands;
 int g_iAsked;
+int g_iShared[3];                  // S1 and S2
 
 bool IsPin(int client)             // state.sp asks
 {
@@ -51,6 +54,11 @@ public void OnMapStart()
 	GetCurrentMap(map, sizeof(map));
 	if (StrContains(map, "bowl_") == 0)
 	{
+		if (FindConVar("bowling_shared").BoolValue)
+		{
+			CreateTimer(8.0, Timer_SharedBots, _, TIMER_FLAG_NO_MAPCHANGE);
+			return;
+		}
 		CreateTimer(8.0, Timer_AddBots, _, TIMER_FLAG_NO_MAPCHANGE);
 	}
 }
@@ -235,6 +243,10 @@ public Action Timer_Watch(Handle timer)
 /** The testers stand still; T1, T2 and T3 shoot straight at the pins when they have a ball. */
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon)
 {
+	if (client == g_iShared[1])
+	{
+		return Shared_Shoot(client, buttons, impulse, vel, angles, weapon);
+	}
 	int i = Tester(client);
 	if (i == 0)
 	{
@@ -299,4 +311,203 @@ public void Event_Death(Event event, const char[] name, bool dontBroadcast)
 		g_iFell++;
 		LogMessage("[test] a real ball of T2 knocked down pin %i", g_iFell);
 	}
+}
+
+// Shared ------------------------------------------------------------------------------------------------------------
+//
+// S1 starts on RED and bowls alone on lane 1. His clip is filled again in every frame, as a farm perk does. S2 is on
+// BLU, never bowls, and hits the pins and S1. Then the server fills up.
+
+int g_iStep;
+int g_iWait;
+
+static void Result(bool good, const char[] what)
+{
+	LogMessage("[test] %s: shared, %s", good ? "ok" : "FAIL", what);
+}
+
+static int Pins(int &standing = 0)
+{
+	int count;
+	standing = 0;
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (IsClientInGame(client) && IsPin(client))
+		{
+			count++;
+			standing += IsPlayerAlive(client) ? 1 : 0;
+		}
+	}
+	return count;
+}
+
+static int StandingPin()
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (IsClientInGame(client) && IsPin(client) && IsPlayerAlive(client))
+		{
+			return client;
+		}
+	}
+	return 0;
+}
+
+static int FindShared(const char[] wanted)
+{
+	char name[16];
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (IsClientInGame(client) && GetClientName(client, name, sizeof(name)) && StrEqual(name, wanted) && IsPlayerAlive(client))
+		{
+			return client;
+		}
+	}
+	return 0;
+}
+
+public Action Timer_SharedBots(Handle timer)
+{
+	FindConVar("bowling_bots").SetInt(1);
+	FindConVar("bowling_roll_time").SetFloat(10.0);
+	FindConVar("mp_autoteambalance").SetInt(0);
+	ServerCommand("tf_bot_add 1 demoman red easy S1 noquota");
+	ServerCommand("tf_bot_add 1 heavyweapons blue easy S2 noquota");
+	g_iStep = 0;
+	g_iWait = 0;
+	CreateTimer(0.5, Timer_Shared, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	return Plugin_Stop;
+}
+
+/** One step after the other. A step that takes too long is a mistake. */
+public Action Timer_Shared(Handle timer)
+{
+	int s1 = g_iShared[1], s2 = g_iShared[2], standing;
+	if (++g_iWait > 120)
+	{
+		LogMessage("[test] FAIL: shared, step %i did not end, %i pins are in the server", g_iStep, Pins());
+		return Plugin_Stop;
+	}
+	switch (g_iStep)
+	{
+		case 0:
+		{
+			g_iShared[1] = FindShared("S1");
+			g_iShared[2] = FindShared("S2");
+			if (g_iShared[1] == 0 || g_iShared[2] == 0)
+			{
+				return Plugin_Continue;
+			}
+			Result(Pins() == 0, "no pins before a match");
+			Result(GetClientTeam(g_iShared[1]) == 2, "S1 stays on RED until he bowls");
+			FakeClientCommand(g_iShared[1], "sm_bowl 1");
+			Result(GetClientTeam(g_iShared[1]) == 3, "a bowler goes to BLU");
+			FakeClientCommand(g_iShared[1], "sm_ready");
+		}
+		case 1:
+		{
+			if (!IsPlayerAlive(s1) || Ball(s1) == -1)
+			{
+				return Plugin_Continue;
+			}
+			int pins = Pins(standing);
+			Result(pins == PINS && standing == PINS, "ten pins stand for one lane");
+			int pin = StandingPin();
+			if (pin != 0 && IsPlayerAlive(s2))
+			{
+				SDKHooks_TakeDamage(pin, s2, s2, 1000.0, DMG_BLAST, _, _, _, false);
+				Result(IsPlayerAlive(pin), "somebody who does not bowl fells no pin");
+				int health = GetClientHealth(s1);
+				SetEntProp(s1, Prop_Data, "m_takedamage", 2);
+				SDKHooks_TakeDamage(s1, s2, s2, 50.0, DMG_BULLET, _, _, _, false);
+				Result(GetClientHealth(s1) == health, "nobody hurts the bowler in his turn");
+				SDKHooks_TakeDamage(pin, s1, s1, 1000.0, DMG_BLAST, _, _, _, false);
+				Result(!IsPlayerAlive(pin), "the bowler fells a pin");
+			}
+			else
+			{
+				Result(false, "a pin and S2 are there");
+			}
+		}
+		case 2:
+		{
+			// Two frames of real balls, then everybody else joins.
+			if (g_iWait < 80)
+			{
+				return Plugin_Continue;
+			}
+			char name[16];
+			for (int free = MaxClients - GetClientCount(false); free > 1; free--)
+			{
+				FormatEx(name, sizeof(name), "Guest%i", free);
+				CreateFakeClient(name);
+			}
+			LogMessage("[test] shared: %i of %i slots are taken, %i by pins", GetClientCount(false), MaxClients, Pins());
+		}
+		case 3:
+		{
+			if (Pins() != 0)
+			{
+				return Plugin_Continue;
+			}
+			Result(true, "the pins leave when people need the slots");
+			char name[16];
+			for (int client = 1, more = 6; client <= MaxClients && more > 0; client++)
+			{
+				if (!IsClientConnected(client))
+				{
+					FormatEx(name, sizeof(name), "Late%i", more--);
+					CreateFakeClient(name);
+				}
+			}
+			FakeClientCommand(s1, "sm_bowl 1");
+			FakeClientCommand(s1, "sm_ready");
+		}
+		case 4:
+		{
+			if (g_iWait < 8)
+			{
+				return Plugin_Continue;
+			}
+			Result(Pins() == 0, "no match without free slots");
+			Result(IsClientInGame(s1) && IsClientInGame(s2), "nobody was kicked for a pin");
+			char name[16];
+			for (int client = 1; client <= MaxClients; client++)
+			{
+				if (IsClientInGame(client) && GetClientName(client, name, sizeof(name))
+					&& (StrContains(name, "Guest") == 0 || StrContains(name, "Late") == 0))
+				{
+					KickClientEx(client);
+				}
+			}
+			LogMessage("[test] shared: done");
+			return Plugin_Stop;
+		}
+	}
+	g_iStep++;
+	g_iWait = 0;
+	return Plugin_Continue;
+}
+
+static Action Shared_Shoot(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon)
+{
+	static int hold;
+	buttons = 0;
+	impulse = 0;
+	weapon = 0;
+	vel = { 0.0, 0.0, 0.0 };
+	int cannon = Ball(client);
+	if (cannon == -1 || g_iStep < 2)
+	{
+		return Plugin_Changed;
+	}
+	SetEntProp(cannon, Prop_Send, "m_iClip1", 4);
+	angles = { 1.0, 90.0, 0.0 };
+	TeleportEntity(client, NULL_VECTOR, angles, NULL_VECTOR);
+	hold++;
+	if (hold % 40 > 20 && hold % 40 < 26)
+	{
+		buttons = IN_ATTACK;
+	}
+	return Plugin_Changed;
 }

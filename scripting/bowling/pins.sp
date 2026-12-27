@@ -1,17 +1,28 @@
 // The pins: 20 fake clients named Pin#1 to Pin#20, the first ten on lane 1. A pin that is not in use, or fell, is
-// in spectate.
+// in spectate. With bowling_shared the ten pins of a lane join for a match and leave after it.
 
 #define PIN_HEALTH 150         // a Medic; one hit of the ball takes more
+
+// bowling_shared: slots that stay free for people.
+#define SLOTS_TO_START 4       // after the ten pins of a lane joined
+#define SLOTS_TO_PLAY 2        // with fewer a match ends and its pins leave
 
 static int s_iPin[PIN_TOTAL + 1];              // client of each pin, 0: not in the server
 static int s_iNumber[MAXPLAYERS + 1];          // pin number of each client, 0: no pin
 static int s_iJoining;                         // the pin that is being added right now
 static bool s_bPending;
+static bool s_bHold[LANES + 1];                // the pin check needs this lane's pins
+static bool s_bLeaving;                        // pins are being taken off the server right now
 static int s_iAlpha = 255;
 
 bool IsPin(int client)
 {
 	return s_iNumber[client] != 0;
+}
+
+int Pins_Lane(int client)
+{
+	return (s_iNumber[client] - 1) / PINS + 1;
 }
 
 int Pins_Client(int lane, int pin)
@@ -32,6 +43,109 @@ int Pins_InServer()
 	return count;
 }
 
+/** How many should be in the server now. */
+static int Pins_Expected()
+{
+	int count;
+	for (int lane = 1; lane <= LANES; lane++)
+	{
+		if (Pins_Wanted(lane))
+		{
+			count += PINS;
+		}
+	}
+	return count;
+}
+
+static bool Pins_Wanted(int lane)
+{
+	return !g_bShared || s_bHold[lane] || g_Lane[lane].state >= Lane_Countdown;
+}
+
+void Pins_Hold(int lane, bool hold)
+{
+	s_bHold[lane] = hold;
+	Pins_Drop();
+}
+
+/** Free slots when all pins that are due have joined or left; also less those of lanes that wait for players. */
+int Pins_SlotsFree(bool waiting)
+{
+	int slots = MaxClients - Pins_Expected() + Pins_InServer();
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (IsClientConnected(client))
+		{
+			slots--;
+		}
+	}
+	for (int lane = 1; waiting && lane <= LANES; lane++)
+	{
+		if (g_Lane[lane].state == Lane_Waiting)
+		{
+			slots -= PINS;
+		}
+	}
+	return slots;
+}
+
+/** bowling_shared: people never wait for a slot that a pin has. */
+void Pins_MakeRoom()
+{
+	if (Pins_InServer() == 0 || Pins_SlotsFree(false) >= SLOTS_TO_PLAY)
+	{
+		return;
+	}
+	for (int lane = LANES; lane >= 1; lane--)
+	{
+		if (g_Lane[lane].state >= Lane_Countdown)
+		{
+			LogMessage("Bowling: lane %i, the match ends, people need the slots of its pins.", lane);
+			ChatLane(lane, "%t", "Pins make room", lane);
+			Lane_Reset(lane);
+			return;
+		}
+	}
+}
+
+/** Takes the pins of lanes without a match off the server on the next frame, never from inside a client callback. */
+void Pins_Drop()
+{
+	if (g_bShared)
+	{
+		RequestFrame(Frame_DropPins);
+	}
+}
+
+public void Frame_DropPins(any data)
+{
+	if (!g_bActive || !g_bShared)
+	{
+		return;
+	}
+	int left;
+	s_bLeaving = true;
+	for (int i = 1; i <= PIN_TOTAL; i++)
+	{
+		if (s_iPin[i] != 0 && !Pins_Wanted((i - 1) / PINS + 1))
+		{
+			KickClientEx(s_iPin[i]);
+			left++;
+		}
+	}
+	s_bLeaving = false;
+	if (left > 0)
+	{
+		LogMessage("Bowling: %i pins left, %i of %i slots are free.", left, Pins_SlotsFree(false), MaxClients);
+	}
+}
+
+/** A pin is joining or leaving right now: not a line in everybody's chat. */
+bool Pins_Moving()
+{
+	return s_iJoining != 0 || s_bLeaving;
+}
+
 void Pins_Forget()
 {
 	for (int i = 1; i <= PIN_TOTAL; i++)
@@ -41,6 +155,10 @@ void Pins_Forget()
 	for (int client = 0; client <= MAXPLAYERS; client++)
 	{
 		s_iNumber[client] = 0;
+	}
+	for (int lane = 1; lane <= LANES; lane++)
+	{
+		s_bHold[lane] = false;
 	}
 	s_bPending = false;
 }
@@ -84,9 +202,12 @@ void Pins_Connect(bool fresh)
 {
 	if (fresh)
 	{
+		Pins_Forget();
+	}
+	if (fresh && !g_bShared)
+	{
 		// Bots of before, such as the pins of an older version. Not bot_kick: it needs sv_cheats, and changing that
 		// takes an anti-cheat plugin down.
-		Pins_Forget();
 		for (int client = 1; client <= MaxClients; client++)
 		{
 			if (IsInGame(client) && IsFakeClient(client))
@@ -95,7 +216,7 @@ void Pins_Connect(bool fresh)
 			}
 		}
 	}
-	if (!s_bPending && Pins_InServer() < PIN_TOTAL)
+	if (!s_bPending && Pins_InServer() < Pins_Expected())
 	{
 		s_bPending = true;
 		RequestFrame(Frame_AddPins);
@@ -119,7 +240,7 @@ static void Pins_Add()
 	int before = Pins_InServer();
 	for (int i = 1; i <= PIN_TOTAL; i++)
 	{
-		if (s_iPin[i] != 0)
+		if (s_iPin[i] != 0 || !Pins_Wanted((i - 1) / PINS + 1))
 		{
 			continue;
 		}
@@ -137,10 +258,10 @@ static void Pins_Add()
 		}
 	}
 
-	int count = Pins_InServer();
-	if (count < PIN_TOTAL)
+	int count = Pins_InServer(), expected = Pins_Expected();
+	if (count < expected)
 	{
-		LogError("Bowling: only %i of %i pins could join, the server has %i slots.", count, PIN_TOTAL, MaxClients);
+		LogError("Bowling: only %i of %i pins could join, the server has %i slots.", count, expected, MaxClients);
 	}
 	else if (count > before)
 	{
@@ -175,7 +296,7 @@ void Pins_StandUp(int client)
  */
 int Pins_Rack(int lane, bool all)
 {
-	if (all && Pins_InServer() < PIN_TOTAL)
+	if (all && Pins_InServer() < Pins_Expected())
 	{
 		Pins_Add();
 	}

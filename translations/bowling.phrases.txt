@@ -314,6 +314,43 @@
 		"chi"	"{red}球瓶不足：服务器需要 {1} 个空位。"
 		"zho"	"{red}球瓶不足：伺服器需要 {1} 個空位。"
 	}
+	"Pins make room"
+	{
+		"#format"	"{1:d}"
+		"en"	"{gold}The match on lane {1} ends:{white} more people are joining and need the slots of the pins."
+		"de"	"{gold}Das Spiel auf Bahn {1} endet:{white} Es kommen mehr Spieler und sie brauchen die Plätze der Pins."
+		"es"	"{gold}La partida de la pista {1} termina:{white} entra más gente y necesita las plazas de los bolos."
+		"fr"	"{gold}La partie sur la piste {1} se termine :{white} d'autres joueurs arrivent et ont besoin des places des quilles."
+		"pl"	"{gold}Gra na torze {1} kończy się:{white} dołączają gracze i potrzebują miejsc kręgli."
+		"pt"	"{gold}A partida na pista {1} acaba:{white} mais gente está entrando e precisa das vagas dos pinos."
+		"ru"	"{gold}Игра на дорожке {1} окончена:{white} заходят игроки, им нужны места кеглей."
+		"chi"	"{gold}{1} 号球道的比赛结束：{white}有更多玩家加入，需要球瓶占用的空位。"
+		"zho"	"{gold}{1} 號球道的比賽結束：{white}有更多玩家加入，需要球瓶占用的空位。"
+	}
+	"Bowlers are BLU"
+	{
+		"en"	"{white}You are on {player}BLU{white} now: RED is the team of the pins."
+		"de"	"{white}Du bist jetzt bei {player}BLU{white}: RED ist das Team der Pins."
+		"es"	"{white}Ahora estás en {player}BLU{white}: RED es el equipo de los bolos."
+		"fr"	"{white}Tu es maintenant chez {player}BLU{white} : RED est l'équipe des quilles."
+		"pl"	"{white}Jesteś teraz w {player}BLU{white}: RED to drużyna kręgli."
+		"pt"	"{white}Agora você está no {player}BLU{white}: RED é o time dos pinos."
+		"ru"	"{white}Теперь вы в команде {player}BLU{white}: RED — команда кеглей."
+		"chi"	"{white}你现在在 {player}BLU{white} 队：RED 是球瓶的队伍。"
+		"zho"	"{white}你現在在 {player}BLU{white} 隊：RED 是球瓶的隊伍。"
+	}
+	"How to start"
+	{
+		"en"	"{white}You can bowl here: type {gold}!bowl{white} and pick a lane."
+		"de"	"{white}Hier kannst du bowlen: Schreib {gold}!bowl{white} und wähle eine Bahn."
+		"es"	"{white}Aquí puedes jugar a los bolos: escribe {gold}!bowl{white} y elige una pista."
+		"fr"	"{white}Tu peux jouer au bowling ici : écris {gold}!bowl{white} et choisis une piste."
+		"pl"	"{white}Tu możesz grać w kręgle: wpisz {gold}!bowl{white} i wybierz tor."
+		"pt"	"{white}Aqui você pode jogar boliche: digite {gold}!bowl{white} e escolha uma pista."
+		"ru"	"{white}Здесь можно играть в боулинг: напишите {gold}!bowl{white} и выберите дорожку."
+		"chi"	"{white}这里可以打保龄球：输入 {gold}!bowl{white} 并选择球道。"
+		"zho"	"{white}這裡可以打保齡球：輸入 {gold}!bowl{white} 並選擇球道。"
+	}
 	"Your turn"
 	{
 		"en"	"{gold}Your turn!{white} You have two balls."

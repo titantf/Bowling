@@ -65,7 +65,10 @@ void Hud_EverySecond()
 		int lane = g_Bowler[client].lane;
 		if (lane == 0)
 		{
-			Hud_Lanes(client);
+			if (!g_bShared) // it would cover what other plugins show there
+			{
+				Hud_Lanes(client);
+			}
 		}
 		else if (g_Lane[lane].state == Lane_Waiting)
 		{
@@ -318,6 +321,10 @@ public Action Hook_Sound(int clients[MAXPLAYERS], int &numClients, char sample[P
 			sample = SOUND_ROLL;
 			return Plugin_Changed;
 		}
+	}
+	if (g_bShared && (entity < 1 || entity > MaxClients || !IsPin(entity)))
+	{
+		return Plugin_Continue;
 	}
 	return StrContains(sample, "pain", false) != -1 ? Plugin_Stop : Plugin_Continue;
 }

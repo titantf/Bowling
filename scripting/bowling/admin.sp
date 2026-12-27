@@ -156,8 +156,15 @@ public Action Command_PinCheck(int client, int args)
 		}
 	}
 
+	if (g_bShared && Pins_SlotsFree(true) < PIN_TOTAL + SLOTS_TO_START)
+	{
+		ReplyToCommand(client, "[SM] The pins need %i free slots, %i are free.", PIN_TOTAL + SLOTS_TO_START, Pins_SlotsFree(true));
+		return Plugin_Handled;
+	}
+
 	for (int lane = 1; lane <= LANES; lane++)
 	{
+		Pins_Hold(lane, true);
 		int standing = Pins_Rack(lane, true);
 		int pin = Pins_Client(lane, 1);
 		bool falls;
@@ -168,6 +175,7 @@ public Action Command_PinCheck(int client, int args)
 		}
 		LogMessage("Bowling pin check: lane %i has %i of %i pins standing, a hit pin falls: %s.", lane, standing, PINS, falls ? "yes" : "no");
 		Pins_Away(lane);
+		Pins_Hold(lane, false);
 	}
 	ReplyToCommand(client, "[SM] Pin check done, see the server log.");
 	return Plugin_Handled;

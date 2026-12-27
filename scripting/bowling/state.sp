@@ -34,6 +34,7 @@ enum struct Lane
 	int frame;
 	int bowler;                // user id of the player whose turn it is
 	int weapon;                // entity reference of his Loose Cannon
+	bool thrown;               // the ball in his hands is gone
 	int balls;                 // rolled in this turn
 	int atRack;                // of those, rolled at the pins that are up now
 	int down;                  // pins that already fell of the rack in front of him
@@ -59,12 +60,15 @@ Bowler g_Bowler[MAXPLAYERS + 1];
 int g_iBest[MAXPLAYERS + 1] = { -1, ... };   // best score in the database, -1: not known
 
 bool g_bActive;                // this map is a bowling map
+bool g_bReady;                 // server.cfg was read on this map
+bool g_bShared;                // bowling_shared on this map: people do other things here as well
 
 ConVar g_cvMaxPlayers;
 ConVar g_cvWaitTime;
 ConVar g_cvRollTime;
 ConVar g_cvIdleTurns;
 ConVar g_cvBots;
+ConVar g_cvShared;
 
 void Lane_Clear(int lane)
 {
@@ -135,7 +139,10 @@ void ServerRules_Set()
 		{
 			s_iRules[i] = rule.IntValue;
 		}
-		rule.SetInt(0, true, false);
+		if (i > 0 || !g_bShared) // with bowling_shared other people still fight: their gibs stay
+		{
+			rule.SetInt(0, true, false);
+		}
 	}
 	s_bRules = true;
 	AddServerTag("bowling");
