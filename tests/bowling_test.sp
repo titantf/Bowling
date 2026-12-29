@@ -34,6 +34,10 @@ float g_fNoBall[TESTERS + 1];
 int g_iFell;                       // pins that T2's real balls knocked down
 int g_iEmptyHands;
 int g_iAsked;
+int g_iPinsUp;                     // pins that stood up in this frame
+int g_iMostPinsUp;
+float g_fSpawns;                   // when the first of them did
+bool g_bPinCheck;                  // sm_bowl_pincheck puts all pins up at once, outside a match
 int g_iShared[3];                  // S1 and S2
 
 bool IsPin(int client)             // state.sp asks
@@ -46,6 +50,8 @@ public void OnPluginStart()
 {
 	Test_Scoring();
 	HookEvent("player_death", Event_Death);
+	HookEvent("player_spawn", Event_Spawn);
+	AddCommandListener(Listener_PinCheck, "sm_bowl_pincheck");
 }
 
 public void OnMapStart()
@@ -61,6 +67,34 @@ public void OnMapStart()
 		}
 		CreateTimer(8.0, Timer_AddBots, _, TIMER_FLAG_NO_MAPCHANGE);
 	}
+}
+
+/** Pins that stand up in one frame: ten at once are a freeze (titantf/titan#5375). Two lanes may do one each. */
+public void Event_Spawn(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client != 0 && IsPin(client) && GetClientTeam(client) == 2 && g_iPinsUp++ == 0)
+	{
+		g_fSpawns = GetEngineTime();
+	}
+}
+
+public void OnGameFrame()
+{
+	if (g_iPinsUp > g_iMostPinsUp && !g_bPinCheck)
+	{
+		g_iMostPinsUp = g_iPinsUp;
+		LogMessage("[test] %s: %i pins stood up in one frame, %.1f ms from the first to the end of the ticks",
+			g_iPinsUp <= LANES ? "ok" : "FAIL", g_iPinsUp, (GetEngineTime() - g_fSpawns) * 1000.0);
+	}
+	g_iPinsUp = 0;
+	g_bPinCheck = false;
+}
+
+public Action Listener_PinCheck(int client, const char[] command, int args)
+{
+	g_bPinCheck = true;
+	return Plugin_Continue;
 }
 
 // Scoring -----------------------------------------------------------------------------------------------------------

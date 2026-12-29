@@ -1,6 +1,7 @@
 // A lane from the first player to the last pin.
 //
 //   Open -> Waiting -> Countdown -> Next -> Aim -> Roll -> Aim (another ball) or Next (the next player)
+//                                                           (new pins in the last frame: Rack before Aim)
 //                                                        -> Over after the last turn of frame 10 -> Open
 //
 // Lane_Tick runs ten times a second. Every state ends at a time, or when its player is gone.
@@ -14,6 +15,7 @@ void Lane_Tick(int lane, float now)
 
 	int client = GetClientOfUserId(g_Lane[lane].bowler);
 	bool due = now >= g_Lane[lane].until;
+	bool rack = !due && now >= g_Lane[lane].until - RACK_TIME; // time to stand the pins up, one per tick
 	switch (g_Lane[lane].state)
 	{
 		case Lane_Waiting:
@@ -36,12 +38,35 @@ void Lane_Tick(int lane, float now)
 			{
 				Lane_StartMatch(lane);
 			}
+			else if (rack)
+			{
+				Pins_StandNext(lane);
+			}
 		}
 		case Lane_Next:
 		{
 			if (due)
 			{
 				Lane_StartTurn(lane, client);
+			}
+			else if (rack)
+			{
+				Pins_StandNext(lane);
+			}
+		}
+		case Lane_Rack:
+		{
+			if (!IsInGame(client) || !IsPlayerAlive(client))
+			{
+				Lane_EndTurn(lane);
+			}
+			else if (due)
+			{
+				Lane_NextBall(lane, client, true);
+			}
+			else
+			{
+				Pins_StandNext(lane);
 			}
 		}
 		case Lane_Aim:
@@ -370,7 +395,16 @@ static void Lane_CountBall(int lane, int client)
 		g_Lane[lane].bonus = true;
 		g_Lane[lane].atRack = 0;
 		g_Lane[lane].down = 0;
+		g_Lane[lane].state = Lane_Rack;
+		g_Lane[lane].until = GetGameTime() + RACK_TIME;
+		return;
 	}
+	Lane_NextBall(lane, client, false);
+}
+
+/** Another ball in the same turn. */
+static void Lane_NextBall(int lane, int client, bool newRack)
+{
 	Pins_Rack(lane, newRack);
 	if (!Turn_GiveBall(client, lane))
 	{

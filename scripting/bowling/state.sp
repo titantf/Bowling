@@ -10,6 +10,7 @@
 #define TICK 0.1
 #define COUNTDOWN_TIME 10.0
 #define NEXT_TIME 3.0          // from one turn to the next
+#define RACK_TIME 1.2          // the pins stand up in this time, one per tick
 #define EXIT_TIME 1.7          // the player stays on the lane this long after his last ball
 #define OVER_TIME 3.0          // from the last turn to the result
 #define BALL_MIN 1.2           // pins may still fall this long after the ball was rolled
@@ -21,6 +22,7 @@ enum LaneState
 	Lane_Waiting,              // waiting for more players, or for everybody to be ready
 	Lane_Countdown,
 	Lane_Next,                 // the next player is picked and goes to the lane soon
+	Lane_Rack,                 // new pins stand up for his next ball, in the last frame
 	Lane_Aim,                  // he has the ball
 	Lane_Roll,                 // the ball is rolling
 	Lane_Over                  // the last turn is played, the result comes next
@@ -118,7 +120,7 @@ int Lane_Count(int lane)
 int Lane_OfBowler(int client)
 {
 	int lane = g_Bowler[client].lane;
-	if (lane != 0 && (g_Lane[lane].state == Lane_Aim || g_Lane[lane].state == Lane_Roll)
+	if (lane != 0 && g_Lane[lane].state >= Lane_Rack && g_Lane[lane].state <= Lane_Roll
 		&& g_Lane[lane].bowler == GetClientUserId(client))
 	{
 		return lane;

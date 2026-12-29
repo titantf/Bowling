@@ -301,6 +301,31 @@ void Pins_StandUp(int client)
 }
 
 /**
+ * Stands one fallen pin up. A spawn takes the server up to 13 ms, so ten in one frame are a freeze: the lane calls this
+ * once per tick before it needs the pins.
+ */
+void Pins_StandNext(int lane)
+{
+	for (int pin = 1; pin <= PINS; pin++)
+	{
+		int client = Pins_Client(lane, pin);
+		if (client != 0 && !IsPlayerAlive(client))
+		{
+			Pins_StandUp(client);
+			Pins_Place(client, lane, pin);
+			return;
+		}
+	}
+}
+
+static void Pins_Place(int client, int lane, int pin)
+{
+	static const float still[3] = { 0.0, 0.0, 0.0 };
+	TeleportEntity(client, g_vPin[lane][pin], g_vPinAngles[lane], still);
+	SetEntityHealth(client, g_cvPinHealth.IntValue);
+}
+
+/**
  * Puts the pins of a lane on their spots.
  *
  * @param all  also the fallen ones; false leaves those away
@@ -313,7 +338,6 @@ int Pins_Rack(int lane, bool all)
 		Pins_Add();
 	}
 
-	static const float still[3] = { 0.0, 0.0, 0.0 };
 	for (int pin = 1; pin <= PINS; pin++)
 	{
 		int client = Pins_Client(lane, pin);
@@ -329,8 +353,7 @@ int Pins_Rack(int lane, bool all)
 			}
 			Pins_StandUp(client);
 		}
-		TeleportEntity(client, g_vPin[lane][pin], g_vPinAngles[lane], still);
-		SetEntityHealth(client, g_cvPinHealth.IntValue);
+		Pins_Place(client, lane, pin);
 	}
 	return Pins_Standing(lane);
 }

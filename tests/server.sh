@@ -126,6 +126,7 @@ say "results"
 check "20 pins join without sv_cheats" 'Bowling: added 20 pins \(sv_cheats untouched\)' 3
 check "both lanes start with ten pins up" 'match started with 2 player\(s\), 10 of 10 pins standing, 20 pins' 2
 check "frames 2 to 10 on lane 1" 'lane 1, frame [0-9]+ of 10\.' 9
+check "the pins stand up one after the other, no freeze" '\[test\] ok: [12] pins stood up in one frame'
 check "the match ends after frame 10" 'lane 1, match ended after 10 of 10 frames, 2 player\(s\), [12] score'
 check "all strikes score 300, with three balls in frame 10" 'frame 10, T1 rolled 3 ball\(s\), score 300, inactive: no'
 check "one ball in frame 10 is not inactive (#1)" 'frame 10, T2 rolled [123] ball\(s\), score [0-9]+, inactive: no \(0 of 3\)'
