@@ -37,7 +37,7 @@ int g_iAsked;
 int g_iPinsUp;                     // pins that stood up in this frame
 int g_iMostPinsUp;
 float g_fSpawns;                   // when the first of them did
-bool g_bPinCheck;                  // sm_bowl_pincheck puts all pins up at once, outside a match
+bool g_bAllAtOnce;                 // sm_bowl_pincheck and the game's own round start put all pins up at once
 int g_iShared[3];                  // S1 and S2
 
 bool IsPin(int client)             // state.sp asks
@@ -51,6 +51,7 @@ public void OnPluginStart()
 	Test_Scoring();
 	HookEvent("player_death", Event_Death);
 	HookEvent("player_spawn", Event_Spawn);
+	HookEvent("teamplay_round_start", Event_RoundStart);
 	AddCommandListener(Listener_PinCheck, "sm_bowl_pincheck");
 }
 
@@ -81,19 +82,26 @@ public void Event_Spawn(Event event, const char[] name, bool dontBroadcast)
 
 public void OnGameFrame()
 {
-	if (g_iPinsUp > g_iMostPinsUp && !g_bPinCheck)
+	if (g_iPinsUp > g_iMostPinsUp && !g_bAllAtOnce)
 	{
 		g_iMostPinsUp = g_iPinsUp;
 		LogMessage("[test] %s: %i pins stood up in one frame, %.1f ms from the first to the end of the ticks",
 			g_iPinsUp <= LANES ? "ok" : "FAIL", g_iPinsUp, (GetEngineTime() - g_fSpawns) * 1000.0);
 	}
 	g_iPinsUp = 0;
-	g_bPinCheck = false;
+	g_bAllAtOnce = false;
+}
+
+/** The game spawns everybody when a round starts, also when its wait for players is over: not the lane's doing. */
+public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+	g_bAllAtOnce = true;
+	LogMessage("[test] the game starts a round, %i pins stood up with it", g_iPinsUp);
 }
 
 public Action Listener_PinCheck(int client, const char[] command, int args)
 {
-	g_bPinCheck = true;
+	g_bAllAtOnce = true;
 	return Plugin_Continue;
 }
 
