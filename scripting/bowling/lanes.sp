@@ -56,7 +56,7 @@ void Lane_Tick(int lane, float now)
 		}
 		case Lane_Rack:
 		{
-			if (!IsInGame(client) || !IsPlayerAlive(client))
+			if (!Lane_CanBowl(lane, client))
 			{
 				Lane_EndTurn(lane);
 			}
@@ -71,7 +71,7 @@ void Lane_Tick(int lane, float now)
 		}
 		case Lane_Aim:
 		{
-			if (!IsInGame(client) || !IsPlayerAlive(client))
+			if (!Lane_CanBowl(lane, client))
 			{
 				Lane_EndTurn(lane);
 			}
@@ -111,6 +111,45 @@ void Lane_Tick(int lane, float now)
 			{
 				Lane_EndMatch(lane);
 			}
+		}
+	}
+}
+
+/** The player of the turn is here and did not die in it. */
+static bool Lane_CanBowl(int lane, int client)
+{
+	return IsInGame(client) && IsPlayerAlive(client) && !g_Lane[lane].died;
+}
+
+/**
+ * The game put everybody at their spawn: a new round, or the end of its wait for players. The pins go back to their
+ * spots and the player of the turn to the lane.
+ */
+public void Frame_RoundStart(any data)
+{
+	for (int lane = 1; g_bActive && lane <= LANES; lane++)
+	{
+		if (g_Lane[lane].state < Lane_Countdown)
+		{
+			continue;
+		}
+		Pins_Rack(lane, false);
+		int client = GetClientOfUserId(g_Lane[lane].bowler);
+		if (client == 0 || Lane_OfBowler(client) != lane)
+		{
+			continue;
+		}
+		if (!Turn_Enter(client, lane))
+		{
+			Lane_EndTurn(lane);
+		}
+		else if (g_Lane[lane].state == Lane_Aim)
+		{
+			g_Lane[lane].until = GetGameTime() + g_cvRollTime.FloatValue;
+		}
+		else
+		{
+			Turn_TakeBall(lane); // his last ball is not counted yet
 		}
 	}
 }
@@ -163,9 +202,9 @@ void Lane_Join(int client, int lane)
 	{
 		Chat(client, "%t", "Leave after turn");
 	}
-	else if (g_bShared && g_Lane[lane].state == Lane_Open && Pins_SlotsFree(true) < PINS + SLOTS_TO_START)
+	else if (g_bShared && g_Lane[lane].state == Lane_Open && Pins_SlotsFree(true) < Pins_SlotsNeeded(PINS))
 	{
-		Chat(client, "%t", "No pins", PINS + SLOTS_TO_START);
+		Chat(client, "%t", "No pins", Pins_SlotsNeeded(PINS));
 	}
 	else
 	{
@@ -231,6 +270,7 @@ void Lane_Reset(int lane)
 			{
 				Lane_SendBack(lane);
 			}
+			SetEntProp(client, Prop_Send, "m_nStreaks", 0, _, 0); // the score
 			Bowler_Clear(client);
 		}
 	}
@@ -245,22 +285,22 @@ void Lane_Reset(int lane)
 
 static void Lane_StartCountdown(int lane, float now)
 {
-	if (g_bShared && Pins_SlotsFree(false) < PINS + SLOTS_TO_START)
+	if (g_bShared && Pins_SlotsFree(false) < Pins_SlotsNeeded(PINS))
 	{
 		LogMessage("Bowling: lane %i, no match, only %i slots are free.", lane, Pins_SlotsFree(false));
-		ChatLane(lane, "%t", "No pins", PINS + SLOTS_TO_START);
+		ChatLane(lane, "%t", "No pins", Pins_SlotsNeeded(PINS));
 		Lane_Reset(lane);
 		return;
 	}
 	g_Lane[lane].state = Lane_Countdown;
-	g_Lane[lane].until = now + COUNTDOWN_TIME;
+	g_Lane[lane].until = now + g_cvCountdown.FloatValue;
 	g_Lane[lane].second = -1;
 	Pins_Connect(false);
-	ChatLane(lane, "%t", "Match soon", RoundToNearest(COUNTDOWN_TIME));
+	ChatLane(lane, "%t", "Match soon", g_cvCountdown.IntValue);
 	int count = Lane_Count(lane), max = g_cvMaxPlayers.IntValue;
 	if (count < max)
 	{
-		ChatAll("%t", "Match soon all", lane, RoundToNearest(COUNTDOWN_TIME), count, max);
+		ChatAll("%t", "Match soon all", lane, g_cvCountdown.IntValue, count, max);
 	}
 }
 
@@ -307,6 +347,7 @@ static void Lane_NextTurn(int lane)
 	g_Lane[lane].down = 0;
 	g_Lane[lane].bonus = false;
 	g_Lane[lane].weapon = 0;
+	g_Lane[lane].died = false;
 	if (next == 0)
 	{
 		g_Lane[lane].bowler = 0;
@@ -316,7 +357,7 @@ static void Lane_NextTurn(int lane)
 	}
 	g_Lane[lane].bowler = GetClientUserId(next);
 	g_Lane[lane].state = Lane_Next;
-	g_Lane[lane].until = GetGameTime() + NEXT_TIME;
+	g_Lane[lane].until = GetGameTime() + g_cvNextTime.FloatValue;
 }
 
 static int Lane_FirstWaiting(int lane)
@@ -385,7 +426,7 @@ static void Lane_CountBall(int lane, int client)
 
 	bool newRack;
 	bool another = Score_AnotherBall(g_Lane[lane].frame, g_Lane[lane].balls, allDown, g_Lane[lane].bonus, newRack);
-	if (!another || !IsPlayerAlive(client))
+	if (!another || !Lane_CanBowl(lane, client))
 	{
 		Lane_EndTurn(lane);
 		return;
@@ -460,11 +501,7 @@ static void Lane_EndTurn(int lane)
 /** The player of the turn goes back behind the lane, after a moment to see his pins fall. */
 static void Lane_SendBack(int lane, float delay = 0.0)
 {
-	int weapon = EntRefToEntIndex(g_Lane[lane].weapon);
-	if (g_Lane[lane].weapon != 0 && weapon != INVALID_ENT_REFERENCE)
-	{
-		SetEntProp(weapon, Prop_Send, "m_iClip1", 0); // no ball after the turn
-	}
+	Turn_TakeBall(lane); // no ball after the turn
 	g_Lane[lane].leaver = g_Lane[lane].bowler;
 	g_Lane[lane].leaveAt = GetGameTime() + delay;
 }
@@ -488,7 +525,6 @@ static void Lane_EndMatch(int lane)
 		{
 			saved++;
 		}
-		SetEntProp(order[i], Prop_Send, "m_nStreaks", 0, _, 0);
 	}
 	LogMessage("Bowling: lane %i, match ended after %i of %i frames, %i player(s), %i score(s) go to the database.", lane,
 		FRAMES, FRAMES, count, saved);

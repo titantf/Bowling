@@ -5,11 +5,18 @@
 #define TOP 10
 
 static Database s_hDb;
+static bool s_bConnecting;
 static bool s_bMySql;
 static int s_iRecord;          // the best score of everybody
 
+/** Called at every map start too: a MySQL server that was down when the plugin loaded may be back. */
 void Scores_Connect()
 {
+	if (s_hDb != null || s_bConnecting)
+	{
+		return;
+	}
+	s_bConnecting = true;
 	if (SQL_CheckConfig("bowling"))
 	{
 		Database.Connect(Scores_OnConnect, "bowling");
@@ -24,6 +31,7 @@ public void Scores_OnConnect(Database db, const char[] error, any data)
 {
 	if (db == null)
 	{
+		s_bConnecting = false;
 		LogError("Bowling: no database, high scores are off: %s", error);
 		return;
 	}
@@ -50,6 +58,7 @@ public void Scores_OnConnect(Database db, const char[] error, any data)
 public void Scores_OnReady(Database db, any data, int count, DBResultSet[] results, any[] queryData)
 {
 	s_hDb = data;
+	s_bConnecting = false;
 	s_iRecord = (results[2] != null && results[2].FetchRow()) ? results[2].FetchInt(0) : 0;
 	LogMessage("Bowling: high scores are on (%s), the record is %i.", s_bMySql ? "mysql" : "sqlite", s_iRecord);
 }
@@ -57,6 +66,9 @@ public void Scores_OnReady(Database db, any data, int count, DBResultSet[] resul
 public void Scores_OnSetupError(Database db, any data, int count, const char[] error, int failed, any[] queryData)
 {
 	LogError("Bowling: high scores are off: %s", error);
+	s_bConnecting = false;
+	Database connection = data;
+	delete connection;
 }
 
 static bool SteamId(int client, char[] id, int maxlen)

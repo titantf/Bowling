@@ -1,10 +1,6 @@
 // The pins: 20 fake clients named Pin#1 to Pin#20, the first ten on lane 1. A pin that is not in use, or fell, is
 // in spectate. With bowling_shared the ten pins of a lane join for a match and leave after it.
 
-// bowling_shared: slots that stay free for people.
-#define SLOTS_TO_START 4       // after the ten pins of a lane joined
-#define SLOTS_TO_PLAY 2        // with fewer a match ends and its pins leave
-
 static int s_iPin[PIN_TOTAL + 1];              // client of each pin, 0: not in the server
 static int s_iNumber[MAXPLAYERS + 1];          // pin number of each client, 0: no pin
 static int s_iJoining;                         // the pin that is being added right now
@@ -101,10 +97,16 @@ int Pins_SlotsFree(bool waiting)
 	return slots;
 }
 
+/** bowling_shared: free slots that this many pins need to join: two more than a match must keep, or it may end at once. */
+int Pins_SlotsNeeded(int pins)
+{
+	return pins + g_cvFreeSlots.IntValue + 2;
+}
+
 /** bowling_shared: people never wait for a slot that a pin has. */
 void Pins_MakeRoom()
 {
-	if (Pins_InServer() == 0 || Pins_SlotsFree(false) >= SLOTS_TO_PLAY)
+	if (Pins_InServer() == 0 || Pins_SlotsFree(false) >= g_cvFreeSlots.IntValue)
 	{
 		return;
 	}
@@ -384,7 +386,7 @@ void Pins_Away(int lane)
 	}
 }
 
-/** The standing pins fade a little and come back. Called every frame. */
+/** The standing pins fade a little and come back. Called ten times a second. */
 void Pins_Pulse()
 {
 	if (!InMatch(1) && !InMatch(2))

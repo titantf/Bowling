@@ -6,7 +6,8 @@ there already, so copy it and change the numbers.
 
 ## Find the numbers
 
-You need the generic admin flag (`b`). Load your map, then type these in the console.
+You need the generic admin flag (`b`), and `bowling_shared 0`: with 1 there are no pins outside a match. Load your map,
+then type these in the console.
 
 1. **Pins.** Look at the floor where the pin goes and type `sm_teleport Pin#1`. The pin stands up there. Lane 1 has
    `Pin#1` to `Pin#10`, lane 2 has `Pin#11` to `Pin#20`. The first pin of a lane is the one closest to the player, then

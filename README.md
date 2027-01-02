@@ -52,8 +52,8 @@ You need a TF2 server with [SourceMod 1.12](https://www.sourcemod.net/downloads.
 
 If people do other things on your server as well, set `bowling_shared 1`. The ten pins of a lane then join when a match
 starts and leave when it ends, so they take no slots while nobody bowls. A match needs 14 free slots, and it ends
-when fewer than 2 are left for people. Everybody keeps their team, bowlers go to BLU, other bots stay, `sm_bowl_pincheck` needs 24 free slots, and nobody but
-the player of the turn can hit a pin.
+when fewer than 2 are left for people (`bowling_free_slots`). Everybody keeps their team, bowlers go to BLU, other bots
+stay, `sm_bowl_pincheck` needs 24 free slots, and nobody but the player of the turn can hit a pin.
 
 The plugin only does something on maps that start with `bowl_` or `bowling_`. It can stay loaded on a server with other maps.
 
@@ -63,17 +63,25 @@ The plugin only does something on maps that start with `bowl_` or `bowling_`. It
 | `bowling-update.zip` | An update: the plugin, the map settings and the translations, without the map and the sounds |
 | `bowling-fastdl.zip` | Your download host (`sv_downloadurl`): the compressed map and sounds |
 
+**Update:** unzip `bowling-update.zip` into the `tf` folder and change the map. It replaces
+`addons/sourcemod/configs/bowling/maps.cfg`, so keep a copy if you added a map of your own. What changed is in the
+[changelog](CHANGELOG.md).
+
 ## Settings
 
-Put them in `cfg/server.cfg`.
+Put them in `cfg/server.cfg`, or in `cfg/sourcemod/bowling.cfg`. The plugin writes that second file at its first start,
+with all settings as comments: take the `//` in front of a line away to use it. It then counts more than `server.cfg`.
 
 | Setting | Default | From, to | What it does |
 |---|---|---|---|
 | `bowling_maxplayers` | 6 | 1, 6 | Most players on one lane |
 | `bowling_wfp_time` | 120 | 10, 600 | Seconds a lane waits for more players |
+| `bowling_countdown` | 10 | 3, 60 | Seconds from the call for a match to its first turn |
+| `bowling_next_time` | 3 | 2, 15 | Seconds from one turn to the next |
 | `bowling_roll_time` | 10 | 5, 60 | Seconds to roll each ball |
 | `bowling_inactive_strikes` | 3 | 1, 10 | Turns without a ball before a player is taken off the lane |
 | `bowling_shared` | 0 | 0, 1 | Pins join only for a match, for a server where people do other things too. Read when the map starts |
+| `bowling_free_slots` | 2 | 1, 10 | With `bowling_shared 1`: a match ends when fewer slots than this are free for people. It needs two more than this to start, and ten for its pins |
 | `bowling_pin_health` | 125 | 1, 150 | Health of a pin. Lower makes strikes and spares easier: above 90 a ball that touched the floor fells only the pins it hits, 150 is how it was before |
 | `bowling_bots` | 0 | 0, 1 | Lets bots play, for testing |
 

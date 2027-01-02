@@ -7,7 +7,7 @@
  *   bowling/state.sp    what a lane and a bowler are
  *   bowling/text.sp     chat, hints and phrases
  *   bowling/scoring.sp  ten-pin scoring
- *   bowling/config.sp   configs/bowling/maps.cfg
+ *   bowling/config.sp   configs/bowling/maps.cfg and the file with the settings
  *   bowling/pins.sp     the 20 pins
  *   bowling/scores.sp   high scores in the database
  *   bowling/hud.sp      scoreboard, countdown, notices, sounds
@@ -75,7 +75,12 @@ public void OnPluginStart()
 	// The ball does 150 to a pin it hits. Its blast does at most 180, and at most 90 after the ball touched the floor,
 	// with half of that at the edge: a pin with a Medic's 150 only fell to the ball itself.
 	g_cvPinHealth = CreateConVar("bowling_pin_health", "125", "Health of a pin. Less = the blast of the ball fells more pins. Counts from the next ball.", FCVAR_NOTIFY, true, 1.0, true, 150.0);
+	g_cvCountdown = CreateConVar("bowling_countdown", "10", "Seconds from the call for a match to its first turn.", FCVAR_NOTIFY, true, 3.0, true, 60.0);
+	g_cvNextTime = CreateConVar("bowling_next_time", "3", "Seconds from one turn to the next.", FCVAR_NOTIFY, true, 2.0, true, 15.0);
+	g_cvFreeSlots = CreateConVar("bowling_free_slots", "2", "With bowling_shared 1: a match ends when fewer slots than this are free for people. It starts only with two more.", FCVAR_NOTIFY, true, 1.0, true, 10.0);
 	g_cvBots = CreateConVar("bowling_bots", "0", "1 lets bots that are not pins play. For testing.", _, true, 0.0, true, 1.0);
+	Config_WriteSettings();
+	AutoExecConfig(false, "bowling"); // false: SourceMod would write the defaults as values, over those of server.cfg
 
 	Menus_Start();
 	Admin_Start();
@@ -87,6 +92,7 @@ public void OnPluginStart()
 	HookEventEx("player_disconnect", Event_PinMoves, EventHookMode_Pre);
 	HookEvent("player_death", Event_PlayerDeathPre, EventHookMode_Pre);
 	HookEvent("player_death", Event_PlayerDeath);
+	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	AddCommandListener(Listener_Taunt, "taunt");
 	AddCommandListener(Listener_Taunt, "+taunt");
 	AddNormalSoundHook(Hook_Sound);
@@ -125,6 +131,7 @@ public void OnMapStart()
 	g_bShared = g_cvShared.BoolValue; // of the last map; OnConfigsExecuted reads it again
 	Config_Load();
 	Hud_Precache();
+	Scores_Connect();
 
 	for (int lane = 1; lane <= LANES; lane++)
 	{
@@ -143,7 +150,7 @@ public void OnMapStart()
 	CreateTimer(TICK, Timer_Tick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
-/** After server.cfg, which sets bowling_shared. */
+/** After server.cfg and cfg/sourcemod/bowling.cfg, which set bowling_shared. */
 public void OnConfigsExecuted()
 {
 	if (!g_bActive)
@@ -302,7 +309,12 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 
 	if (!IsPin(client))
 	{
-		if (g_bShared && Lane_OfBowler(client) == 0)
+		int lane = Lane_OfBowler(client);
+		if (lane != 0 && !(event.GetInt("death_flags") & TF_DEATHFLAG_DEADRINGER))
+		{
+			g_Lane[lane].died = true;
+		}
+		if (g_bShared && lane == 0)
 		{
 			return;
 		}
@@ -316,6 +328,14 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 		Hud_PinSounds(client);
 	}
 	ChangeClientTeam(client, view_as<int>(TFTeam_Spectator)); // a fallen pin is cleared away; Lane_CountBall counts what stands
+}
+
+public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+	if (g_bActive)
+	{
+		RequestFrame(Frame_RoundStart); // after everybody has spawned
+	}
 }
 
 public Action Timer_Respawn(Handle timer, int userid)
@@ -335,6 +355,7 @@ public Action Timer_Tick(Handle timer)
 	{
 		Lane_Tick(lane, now);
 	}
+	Pins_Pulse();
 
 	static int second;
 	if (second != RoundToFloor(now))
@@ -347,14 +368,6 @@ public Action Timer_Tick(Handle timer)
 		Hud_EverySecond();
 	}
 	return Plugin_Continue;
-}
-
-public void OnGameFrame()
-{
-	if (g_bActive)
-	{
-		Pins_Pulse();
-	}
 }
 
 public void OnEntityCreated(int entity, const char[] classname)

@@ -89,17 +89,27 @@ wait_for() { # <seconds> <regex> [seconds without a new line that mean it is stu
 	return 1
 }
 wait_for 180 'Bowling: added 20 pins' || die "no 20 pins"
+SETTINGS=$TF/cfg/sourcemod/bowling.cfg
+cat "$SETTINGS" || true
+[[ $(grep -cE '^//bowling_[a-z_]+ "[0-9]+"' "$SETTINGS" || true) == 10 ]] || { echo "::error::$SETTINGS does not have the 10 settings"; FAILED=1; }
 wait_for 90 '\[test\] ok: 4 bots play|\[test\] FAIL' || die "no bots"
 wait_for 60 'match started' || die "no match"
 wait_for 600 'lane 1, match ended' 60 || { FAILED=1; echo "::error::the match on lane 1 did not end"; }
 wait_for 30 'a score of 300 is in the database' || true
 sleep 3
 
-say "a hit pin falls; the plugin loads again; another map is left alone"
+say "a hit pin falls; nothing is left after an unload; the plugin loads again; another map is left alone"
 echo sm_bowl_pincheck >&9; sleep 3
 # scores of bots go when the plugin starts, a player's score stays
 sqlite3 "$SM/data/sqlite/bowling.sq3" "SELECT steamid, name, best, games, strikes, spares FROM bowling_scores;
 	INSERT INTO bowling_scores (steamid, name, best, games, total) VALUES ('1', 'player', 123, 1, 123);"
+before=$(logs | grep -c 'Bowling: added' || true)
+echo bowling_test_unload >&9
+wait_for 90 '\[test\] unload: done' || { FAILED=1; echo "::error::the unload test did not end"; }
+sleep 8
+after=$(logs | grep -c 'Bowling: added' || true)
+echo "times pins were added: $before before the unload, $after after the plugin was loaded again"
+[[ $after == $((before + 1)) ]] || { echo "::error::no pins after the plugin was loaded in the middle of a map"; FAILED=1; }
 echo "sm plugins reload bowling" >&9; sleep 8
 echo "sm plugins info bowling" >&9; sleep 2
 before=$(logs | grep -c 'Bowling: added' || true)
@@ -113,10 +123,12 @@ echo "times pins were added: $before before ctf_2fort, $after there, $last after
 say "bowling_shared 1: a server where people do other things too"
 echo 'bowling_shared 1' >>"$TF/cfg/server.cfg"
 echo 'bowling_shared 1' >&9
+echo 'bowling_countdown 5' >>"$SETTINGS"
 echo "changelevel $MAP" >&9
-wait_for 240 '\[test\] shared: done|\[test\] FAIL: shared' || true
+wait_for 300 '\[test\] shared: done|\[test\] FAIL: shared' || true
 sleep 2
 echo sm_bowl_pincheck >&9; sleep 4
+echo bowling_countdown >&9; sleep 2
 echo quit >&9; sleep 3
 
 say "the log"
@@ -142,14 +154,18 @@ check "high scores need no setup (#3)" 'Bowling: high scores are on \(sqlite\), 
 check "a finished game is in the database (#3)" 'Bowling: a score of 300 is in the database\.'
 check "a player's score is still there after a restart of the plugin (#3)" 'Bowling: high scores are on \(sqlite\), the record is 123\.'
 check "a hit pin falls on both lanes, with bowling_shared too" 'pin check: lane [12] has 10 of 10 pins standing, a hit pin falls: yes' 4
+check "nothing is left after an unload in the middle of a turn" '\[test\] ok: unload' 10
+check "shared: a new round leaves the pins and the bowler in place" '\[test\] ok: shared, (nine pins and the bowler are back|the bowler has the ball after)' 2
 check "shared: the plugin loads without pins" 'Bowling: on, shared with what else people do here\.'
 check "shared: ten pins join for a match" 'Bowling: added 10 pins \(sv_cheats untouched\)'
 check "shared: one ball at a time, also when a plugin fills the clip" 'lane 1, frame 1, S1 rolled [12] ball\(s\)'
-check "shared: teams, damage and slots" '\[test\] ok: shared' 10
+check "shared: teams, damage and slots" '\[test\] ok: shared' 12
 check "shared: a match ends when people need its slots" 'lane 1, the match ends, people need the slots of its pins\.'
 check "shared: pins leave after a match and after the check" 'Bowling: (10|20) pins left, [0-9]+ of 32 slots are free\.' 2
 if logs | grep -E '\[test\] FAIL'; then echo "::error::the test plugin found a mistake"; FAILED=1; fi
 if logs | grep -E 'Exception reported|\[bowling\.smx\].*(cannot|could not|no database|only )|\.smx\] .*Unable to load'; then echo "::error::errors in the log"; FAILED=1; fi
+if cat "$SM"/logs/errors_*.log 2>/dev/null | tr -d '\r' | grep -vE 'error session started|Error log file session closed|Info \(map |^$'; then echo "::error::SourceMod wrote an error log"; FAILED=1; fi
+if ! tr -d '\r' <"$LOG" | grep -qF '"bowling_countdown" = "5"'; then echo "::error::cfg/sourcemod/bowling.cfg is not read"; FAILED=1; fi
 sqlite3 -header "$SM/data/sqlite/bowling.sq3" 'SELECT * FROM bowling_scores' || true
 if ((FAILED)); then die "bowling test failed"; fi
 { echo "**Bowling works on a clean TF2 $(sed -n 's/^PatchVersion=//p' "$TF/steam.inf" | tr -d '\r') server** ($(basename "$ZIP") on Metamod and SourceMod 1.12)."; echo; cat "$RUNNER_TEMP/passed.md"; } >>"$GITHUB_STEP_SUMMARY"

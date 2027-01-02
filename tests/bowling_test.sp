@@ -6,6 +6,8 @@
  *   Lane 2   T3 taunts whenever he has no ball, dies during the turn of frame 5 and leaves in frame 8.
  *            T4 never rolls: off the lane after three turns.
  *
+ * bowling_test_unload then unloads the plugin while T1 has the ball, looks for what is left, and loads it again.
+ *
  * With bowling_shared 1 (the last map of the test) other bots play instead, see "Shared" below.
  *
  * tests/server.sh reads the results from the plugin's own log lines, and the "[test]" lines of this file.
@@ -39,6 +41,8 @@ int g_iMostPinsUp;
 float g_fSpawns;                   // when the first of them did
 bool g_bAllAtOnce;                 // sm_bowl_pincheck and the game's own round start put all pins up at once
 int g_iShared[3];                  // S1 and S2
+float g_fRound;                    // when the last round started
+int g_iUnloadWait;
 
 bool IsPin(int client)             // state.sp asks
 {
@@ -53,6 +57,7 @@ public void OnPluginStart()
 	HookEvent("player_spawn", Event_Spawn);
 	HookEvent("teamplay_round_start", Event_RoundStart);
 	AddCommandListener(Listener_PinCheck, "sm_bowl_pincheck");
+	RegServerCmd("bowling_test_unload", Command_Unload);
 }
 
 public void OnMapStart()
@@ -96,6 +101,7 @@ public void OnGameFrame()
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	g_bAllAtOnce = true;
+	g_fRound = GetGameTime();
 	LogMessage("[test] the game starts a round, %i pins stood up with it", g_iPinsUp);
 }
 
@@ -355,13 +361,103 @@ public void Event_Death(Event event, const char[] name, bool dontBroadcast)
 	}
 }
 
+// Unload ------------------------------------------------------------------------------------------------------------
+
+static void Left(bool good, const char[] what)
+{
+	LogMessage("[test] %s: unload, %s", good ? "ok" : "FAIL", what);
+}
+
+/** T1 bowls alone. The plugin goes when he has points and the next ball is in his hands. */
+public Action Command_Unload(int args)
+{
+	int client = g_iTester[1];
+	if (client == 0 || !IsClientInGame(client))
+	{
+		Left(false, "T1 is not here");
+		return Plugin_Handled;
+	}
+	FakeClientCommand(client, "sm_bowl 1");
+	FakeClientCommand(client, "sm_ready");
+	g_iUnloadWait = 0;
+	CreateTimer(0.1, Timer_Unload, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	return Plugin_Handled;
+}
+
+public Action Timer_Unload(Handle timer)
+{
+	int client = g_iTester[1];
+	if (++g_iUnloadWait > 600 || !IsClientInGame(client))
+	{
+		Left(false, "T1 did not get a second turn");
+		return Plugin_Stop;
+	}
+	int ball = Ball(client);
+	if (ball == -1 || GetEntProp(ball, Prop_Send, "m_iClip1") <= 0 || GetEntProp(client, Prop_Send, "m_nStreaks", _, 0) <= 0)
+	{
+		return Plugin_Continue;
+	}
+	LogMessage("[test] T1 has the ball and %i points, the plugin is unloaded now", GetEntProp(client, Prop_Send, "m_nStreaks", _, 0));
+	ServerCommand("sm plugins unload bowling");
+	CreateTimer(4.0, Timer_Unloaded, _, TIMER_FLAG_NO_MAPCHANGE);
+	return Plugin_Stop;
+}
+
+public Action Timer_Unloaded(Handle timer)
+{
+	int client = g_iTester[1];
+	Left(FindPluginByFile("bowling.smx") == null, "the plugin is gone");
+	Left(Pins() == 0, "no pin is left");
+	if (IsClientInGame(client) && IsPlayerAlive(client))
+	{
+		Left(Ball(client) == -1 && GetPlayerWeaponSlot(client, 2) != -1, "the bowler has his own weapons");
+		Left(!TF2_IsPlayerInCondition(client, TFCond_HalloweenCritCandy), "the bowler has no crits");
+		Left((GetEntProp(client, Prop_Send, "m_iHideHUD") & (1 << 3)) == 0, "the bowler sees his health");
+		Left(GetEntProp(client, Prop_Send, "m_nStreaks", _, 0) == 0, "the bowler has no points at his name");
+	}
+	else
+	{
+		Left(false, "T1 is alive");
+	}
+
+	int effects;
+	for (int entity = -1; (entity = FindEntityByClassname(entity, "info_particle_system")) != -1;)
+	{
+		if (GetEntPropEnt(entity, Prop_Data, "m_hMoveParent") == client)
+		{
+			effects++;
+		}
+	}
+	Left(effects == 0, "the bowler has no effect on him");
+
+	static const char rules[][] = { "tf_playergib", "mp_autoteambalance", "mp_teams_unbalance_limit" };
+	char value[16];
+	for (int i = 0; i < sizeof(rules); i++)
+	{
+		ConVar rule = FindConVar(rules[i]);
+		rule.GetDefault(value, sizeof(value));
+		Left(rule.IntValue == StringToInt(value), rules[i]);
+	}
+
+	for (int i = 1; i <= TESTERS; i++)
+	{
+		g_iTester[i] = 0; // the plugin takes all bots off the server when it loads
+	}
+	ServerCommand("sm plugins load bowling");
+	LogMessage("[test] unload: done");
+	return Plugin_Stop;
+}
+
 // Shared ------------------------------------------------------------------------------------------------------------
 //
 // S1 starts on RED and bowls alone on lane 1. His clip is filled again in every frame, as a farm perk does. S2 is on
-// BLU, never bowls, and hits the pins and S1. Then the server fills up.
+// BLU, never bowls, and hits the pins and S1. A new round starts in the turn of S1. Then the server fills up.
 
 int g_iStep;
 int g_iWait;
+float g_fAsked;                    // when the new round was asked for
+float g_vWas[MAXPLAYERS + 1][3];   // where the pins and S1 stood before it
+bool g_bStood[MAXPLAYERS + 1];
 
 static void Result(bool good, const char[] what)
 {
@@ -470,8 +566,46 @@ public Action Timer_Shared(Handle timer)
 			{
 				Result(false, "a pin and S2 are there");
 			}
+			for (int client = 1; client <= MaxClients; client++)
+			{
+				g_bStood[client] = IsClientInGame(client) && IsPlayerAlive(client) && (IsPin(client) || client == s1);
+				if (g_bStood[client])
+				{
+					GetClientAbsOrigin(client, g_vWas[client]);
+				}
+			}
+			g_fAsked = GetGameTime();
+			ServerCommand("mp_restartgame 1");
 		}
 		case 2:
+		{
+			if (g_fRound <= g_fAsked || GetGameTime() - g_fRound < 0.3)
+			{
+				return Plugin_Continue;
+			}
+			int back, wrong;
+			float position[3];
+			for (int client = 1; client <= MaxClients; client++)
+			{
+				if (!IsClientInGame(client) || !IsPlayerAlive(client) || !(IsPin(client) || client == s1))
+				{
+					continue;
+				}
+				GetClientAbsOrigin(client, position);
+				if (g_bStood[client] && GetVectorDistance(position, g_vWas[client]) < 50.0)
+				{
+					back++;
+				}
+				else
+				{
+					wrong++;
+				}
+			}
+			LogMessage("[test] shared: after the new round %i of %i are where they were, %i are not", back, PINS, wrong);
+			Result(back == PINS && wrong == 0, "nine pins and the bowler are back in place after a new round");
+			Result(Ball(s1) != -1, "the bowler has the ball after a new round");
+		}
+		case 3:
 		{
 			// Two frames of real balls, then everybody else joins.
 			if (g_iWait < 80)
@@ -486,7 +620,7 @@ public Action Timer_Shared(Handle timer)
 			}
 			LogMessage("[test] shared: %i of %i slots are taken, %i by pins", GetClientCount(false), MaxClients, Pins());
 		}
-		case 3:
+		case 4:
 		{
 			if (Pins() != 0)
 			{
@@ -505,7 +639,7 @@ public Action Timer_Shared(Handle timer)
 			FakeClientCommand(s1, "sm_bowl 1");
 			FakeClientCommand(s1, "sm_ready");
 		}
-		case 4:
+		case 5:
 		{
 			if (g_iWait < 8)
 			{
@@ -539,7 +673,7 @@ static Action Shared_Shoot(int client, int &buttons, int &impulse, float vel[3],
 	weapon = 0;
 	vel = { 0.0, 0.0, 0.0 };
 	int cannon = Ball(client);
-	if (cannon == -1 || g_iStep < 2)
+	if (cannon == -1 || g_iStep < 3)
 	{
 		return Plugin_Changed;
 	}

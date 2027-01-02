@@ -754,4 +754,47 @@
 		"chi"	"!lane 加入，!r 准备，!leave 离开，!btop 前十，!bscore 我的成绩"
 		"zho"	"!lane 加入，!r 準備，!leave 離開，!btop 前十，!bscore 我的成績"
 	}
+
+	// For admins, without colours.
+	"Admin teleport"
+	{
+		"en"	"sm_teleport <name>, such as sm_teleport Pin#1"
+	}
+	"Admin look"
+	{
+		"en"	"Look at the floor."
+	}
+	"Admin moved"
+	{
+		"#format"	"{1:N},{2:.2f},{3:.2f},{4:.2f}"
+		"en"	"{1} is at {2} {3} {4}."
+	}
+	"Admin stands"
+	{
+		"#format"	"{1:N},{2:f},{3:f},{4:f},{5:f},{6:f},{7:f}"
+		"en"	"{1} stands at {2} {3} {4} and looks at {5} {6} {7}."
+	}
+	"Admin pins"
+	{
+		"#format"	"{1:d}"
+		"en"	"The pins of lane {1} are in your console."
+	}
+	"Admin no map"
+	{
+		"en"	"This is not a bowling map with an entry in configs/bowling/maps.cfg."
+	}
+	"Admin match"
+	{
+		"#format"	"{1:d}"
+		"en"	"Lane {1} has a match, try again after it."
+	}
+	"Admin slots"
+	{
+		"#format"	"{1:d},{2:d}"
+		"en"	"The pins need {1} free slots, {2} are free."
+	}
+	"Admin checked"
+	{
+		"en"	"Pin check done, see the server log."
+	}
 }

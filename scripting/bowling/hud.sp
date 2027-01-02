@@ -289,16 +289,10 @@ static void Particle(int client, const char[] effect)
 	AcceptEntityInput(particle, "SetParent", client);
 	ActivateEntity(particle);
 	AcceptEntityInput(particle, "Start");
-	CreateTimer(3.0, Timer_KillEntity, EntIndexToEntRef(particle), TIMER_FLAG_NO_MAPCHANGE);
-}
-
-public Action Timer_KillEntity(Handle timer, int ref)
-{
-	if (EntRefToEntIndex(ref) != INVALID_ENT_REFERENCE)
-	{
-		RemoveEntity(ref);
-	}
-	return Plugin_Stop;
+	// Not a timer: it would be gone when the plugin is unloaded, and the particle would stay.
+	SetVariantString("OnUser1 !self:Kill::3.0:1");
+	AcceptEntityInput(particle, "AddOutput");
+	AcceptEntityInput(particle, "FireUser1");
 }
 
 /** The Loose Cannon sounds like a rolling ball on a lane; nobody screams when a pin falls. */

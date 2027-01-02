@@ -1,4 +1,7 @@
 // configs/bowling/maps.cfg: where the players and the pins of each map stand.
+// cfg/sourcemod/bowling.cfg: the settings.
+
+#define SETTINGS "cfg/sourcemod/bowling.cfg"
 
 bool g_bLanesKnown;            // the map is in the config
 float g_vPlay[LANES + 1][3];
@@ -45,8 +48,10 @@ void Config_Load()
 	}
 	else
 	{
+		bool players;
 		if (kv.JumpToKey("Players"))
 		{
+			players = true;
 			for (int lane = 1; lane <= LANES; lane++)
 			{
 				FormatEx(key, sizeof(key), "lane%i_playingpos", lane);
@@ -68,8 +73,48 @@ void Config_Load()
 					ReadVector(kv, key, g_vPin[lane][pin]);
 				}
 			}
-			g_bLanesKnown = true;
+			g_bLanesKnown = players;
+		}
+		if (!g_bLanesKnown)
+		{
+			LogError("Bowling: %s has no Players or no Pins in configs/bowling/maps.cfg, so nobody can bowl here.", map);
 		}
 	}
 	delete kv;
+}
+
+/**
+ * Writes a file with every setting when there is none. Its lines are comments: it runs after server.cfg, so values in
+ * it would undo the bowling_ lines that a server has there.
+ */
+void Config_WriteSettings()
+{
+	static const char names[][] =
+	{
+		"bowling_maxplayers", "bowling_wfp_time", "bowling_countdown", "bowling_next_time", "bowling_roll_time",
+		"bowling_inactive_strikes", "bowling_pin_health", "bowling_shared", "bowling_free_slots", "bowling_bots"
+	};
+	if (FileExists(SETTINGS))
+	{
+		return;
+	}
+	File file = OpenFile(SETTINGS, "w");
+	if (file == null)
+	{
+		LogMessage("Bowling: cannot write %s, the settings still work in server.cfg.", SETTINGS);
+		return;
+	}
+	file.WriteLine("// The settings of Bowling, with their defaults.");
+	file.WriteLine("// To change one, take the // in front of it away. It then counts more than the same line in server.cfg.");
+	char value[32], about[512];
+	for (int i = 0; i < sizeof(names); i++)
+	{
+		ConVar setting = FindConVar(names[i]);
+		setting.GetDefault(value, sizeof(value));
+		setting.GetDescription(about, sizeof(about));
+		file.WriteLine("");
+		file.WriteLine("// %s", about);
+		file.WriteLine("//%s \"%s\"", names[i], value);
+	}
+	delete file;
 }

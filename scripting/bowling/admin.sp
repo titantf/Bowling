@@ -48,13 +48,13 @@ public Action Command_Teleport(int client, int args)
 	TrimString(name);
 	if (name[0] == '\0')
 	{
-		ReplyToCommand(client, "[SM] sm_teleport <name>, such as sm_teleport Pin#1");
+		ReplyToCommand(client, "[SM] %t", "Admin teleport");
 		return Plugin_Handled;
 	}
 	int target = FindByName(name);
 	if (target == 0)
 	{
-		ReplyToCommand(client, "[SM] Nobody here is called %s.", name);
+		ReplyToCommand(client, "[SM] %t", "No matching client");
 		return Plugin_Handled;
 	}
 
@@ -67,7 +67,7 @@ public Action Command_Teleport(int client, int args)
 	delete trace;
 	if (!hit)
 	{
-		ReplyToCommand(client, "[SM] Look at the floor.");
+		ReplyToCommand(client, "[SM] %t", "Admin look");
 		return Plugin_Handled;
 	}
 
@@ -77,12 +77,12 @@ public Action Command_Teleport(int client, int args)
 	}
 	if (!IsPlayerAlive(target))
 	{
-		ReplyToCommand(client, "[SM] %N is dead.", target);
+		ReplyToCommand(client, "[SM] %t", "Target must be alive");
 		return Plugin_Handled;
 	}
 	spot[2] += 1.0;
 	TeleportEntity(target, spot);
-	ReplyToCommand(client, "[SM] %N is at %.2f %.2f %.2f.", target, spot[0], spot[1], spot[2]);
+	ReplyToCommand(client, "[SM] %t", "Admin moved", target, spot[0], spot[1], spot[2]);
 	return Plugin_Handled;
 }
 
@@ -122,19 +122,19 @@ public Action Command_GetPos(int client, int args)
 			FormatEx(key, sizeof(key), "lane%i_pin%ipos", lane, pin);
 			PrintLines(client, key, position);
 		}
-		ReplyToCommand(client, "[SM] The pins of lane %i are in your console.", lane);
+		ReplyToCommand(client, "[SM] %t", "Admin pins", lane);
 		return Plugin_Handled;
 	}
 
 	int target = name[0] == '\0' ? client : FindByName(name);
 	if (target == 0)
 	{
-		ReplyToCommand(client, "[SM] Nobody here is called %s.", name);
+		ReplyToCommand(client, "[SM] %t", "No matching client");
 		return Plugin_Handled;
 	}
 	GetClientAbsOrigin(target, position);
 	GetClientEyeAngles(target, angles);
-	ReplyToCommand(client, "[SM] %N stands at %f %f %f and looks at %f %f %f.", target, position[0], position[1], position[2],
+	ReplyToCommand(client, "[SM] %t", "Admin stands", target, position[0], position[1], position[2],
 		angles[0], angles[1], angles[2]);
 	return Plugin_Handled;
 }
@@ -144,21 +144,21 @@ public Action Command_PinCheck(int client, int args)
 {
 	if (!g_bActive || !g_bLanesKnown)
 	{
-		ReplyToCommand(client, "[SM] This is not a bowling map with an entry in configs/bowling/maps.cfg.");
+		ReplyToCommand(client, "[SM] %t", "Admin no map");
 		return Plugin_Handled;
 	}
 	for (int lane = 1; lane <= LANES; lane++)
 	{
 		if (InMatch(lane))
 		{
-			ReplyToCommand(client, "[SM] Lane %i has a match, try again after it.", lane);
+			ReplyToCommand(client, "[SM] %t", "Admin match", lane);
 			return Plugin_Handled;
 		}
 	}
 
-	if (g_bShared && Pins_SlotsFree(true) < PIN_TOTAL + SLOTS_TO_START)
+	if (g_bShared && Pins_SlotsFree(true) < Pins_SlotsNeeded(PIN_TOTAL))
 	{
-		ReplyToCommand(client, "[SM] The pins need %i free slots, %i are free.", PIN_TOTAL + SLOTS_TO_START, Pins_SlotsFree(true));
+		ReplyToCommand(client, "[SM] %t", "Admin slots", Pins_SlotsNeeded(PIN_TOTAL), Pins_SlotsFree(true));
 		return Plugin_Handled;
 	}
 
@@ -177,6 +177,6 @@ public Action Command_PinCheck(int client, int args)
 		Pins_Away(lane);
 		Pins_Hold(lane, false);
 	}
-	ReplyToCommand(client, "[SM] Pin check done, see the server log.");
+	ReplyToCommand(client, "[SM] %t", "Admin checked");
 	return Plugin_Handled;
 }

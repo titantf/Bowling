@@ -8,10 +8,8 @@
 #define MAX_ROLLS 21           // 9 frames of 2 balls and a last one of 3
 
 #define TICK 0.1
-#define COUNTDOWN_TIME 10.0
-#define NEXT_TIME 3.0          // from one turn to the next
 #define RACK_TIME 1.2          // the pins stand up in this time, one per tick
-#define EXIT_TIME 1.7          // the player stays on the lane this long after his last ball
+#define EXIT_TIME 1.7          // the player stays on the lane this long after his last ball; less than bowling_next_time
 #define OVER_TIME 3.0          // from the last turn to the result
 #define BALL_MIN 1.2           // pins may still fall this long after the ball was rolled
 #define BALL_MAX 6.0           // a ball counts after this time, whatever it does
@@ -37,6 +35,7 @@ enum struct Lane
 	int bowler;                // user id of the player whose turn it is
 	int weapon;                // entity reference of his Loose Cannon
 	bool thrown;               // the ball in his hands is gone
+	bool died;                 // he died in this turn: it ends, also when he is alive again
 	int balls;                 // rolled in this turn
 	int atRack;                // of those, rolled at the pins that are up now
 	int down;                  // pins that already fell of the rack in front of him
@@ -72,6 +71,9 @@ ConVar g_cvIdleTurns;
 ConVar g_cvBots;
 ConVar g_cvShared;
 ConVar g_cvPinHealth;
+ConVar g_cvCountdown;
+ConVar g_cvNextTime;
+ConVar g_cvFreeSlots;
 
 void Lane_Clear(int lane)
 {

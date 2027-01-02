@@ -147,6 +147,12 @@ public void Frame_BallSpawned(int ref)
 		RemoveEntity(ref);
 		return;
 	}
+	Turn_TakeBall(lane);
+}
+
+/** The player keeps the Loose Cannon, with no ball in it. */
+void Turn_TakeBall(int lane)
+{
 	g_Lane[lane].thrown = true;
 	if (!Turn_BallLost(lane))
 	{
