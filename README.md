@@ -99,6 +99,8 @@ Every player sees their own. The texts are in
 
 ## Credits
 
+Everybody who helped is in [CONTRIBUTORS.md](CONTRIBUTORS.md).
+
 - **Plugin:** myst and titan.tf
 - **Map:** `bowl_alley_rc1` by Sretzo, older versions by Brad
 - **License:** [GPL-3.0](LICENSE)
